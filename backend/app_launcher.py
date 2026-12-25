@@ -123,7 +123,7 @@ class AppLauncher(QObject):
             return
         label, cmd = actions[action_id]
         if shutil.which(cmd[0]) is None and action_id == "edit_apps":
-            cmd = ["xdg-open", str(self._config_path)]
+            cmd = ["kwrite", str(self._config_path)] if shutil.which("kwrite") else ["xdg-open", str(self._config_path)]
         try:
             subprocess.Popen(
                 cmd,

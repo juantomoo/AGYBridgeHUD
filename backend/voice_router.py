@@ -19,7 +19,7 @@ _APP_ALIASES: dict[str, list[str]] = {
     "agy_tui": ["agy", "terminal agy", "cli agy"],
     "opencode": ["opencode", "open code"],
     "obsidian": ["obsidian", "obsidiana", "notas", "cerebro"],
-    "vscode": ["vscode", "vs code", "visual studio", "codigo", "editor"],
+    "vscode": ["vscode", "vs code", "visual studio", "codigo", "editor de codigo"],
     "konsole": ["konsole", "consola", "terminal"],
     "dolphin": ["dolphin", "archivos", "carpeta", "explorador"],
     "artcraft": ["artcraft", "art craft"],
@@ -27,7 +27,17 @@ _APP_ALIASES: dict[str, list[str]] = {
     "chrome_eonaria": ["chrome", "google chrome", "eonaria"],
     "firefox": ["firefox", "navegador"],
     "vlc": ["vlc", "reproductor"],
-    "libreoffice": ["libreoffice", "libre office", "office", "documentos"],
+    "libreoffice": ["libreoffice", "libre office", "office", "documentos", "procesador de texto"],
+}
+
+_SYSTEM_BIN_ALIASES: dict[str, tuple[str, list[str]]] = {
+    "kcalc": ("Calculadora", ["calculadora", "kcalc", "calcular"]),
+    "kwrite": ("KWrite", ["kwrite", "kate", "bloc de notas", "editor de texto", "manejo de texto", "texto"]),
+    "okular": ("Okular", ["okular", "lector pdf", "pdf"]),
+    "gwenview": ("Gwenview", ["gwenview", "visor de imagenes", "imagenes", "fotos"]),
+    "systemsettings": ("Preferencias", ["preferencias", "configuracion", "ajustes"]),
+    "plasma-systemmonitor": ("Monitor del sistema", ["monitor del sistema", "administrador de tareas"]),
+    "spectacle": ("Spectacle", ["spectacle"]),
 }
 
 
@@ -252,12 +262,16 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
         if re.search(rf"\b(abre|muestra|ve a|ir a)\s+(la\s+|el\s+)?{kw}\b", norm):
             return {"kind": "local", "action": "hud_tab", "value": tab_idx, "reply": f"Abriendo vista {kw}."}
 
-    # App launcher (match apps.json dynamically + common Spanish aliases)
+    # App launcher (match apps.json dynamically + common Spanish aliases + KDE system apps)
     m_open = re.match(r"^(abre|abrir|ejecuta|ejecutar|inicia|iniciar|lanza|lanzar)\s+(.+)$", norm)
     if m_open:
         target_phrase = m_open.group(2).strip()
-        target_phrase = re.sub(r"^(el|la|un|una|mi)\s+", "", target_phrase).strip()
-        # First match dynamic app names from apps.json
+        target_phrase = re.sub(r"^(el|la|un|una|mi|alguna|algun)\s+(aplicacion\s+(de|para)\s+)?", "", target_phrase).strip()
+        # System KDE binaries first when explicitly named (e.g. calculadora, bloc de notas, preferencias)
+        for bin_name, (label, kw_list) in _SYSTEM_BIN_ALIASES.items():
+            if any(kw == target_phrase or kw in target_phrase for kw in kw_list):
+                return {"kind": "local", "action": "launch_bin", "value": bin_name, "reply": f"Abriendo {label}."}
+        # Dynamic app names from apps.json
         for app in (apps or []):
             app_id = str(app.get("id", ""))
             app_name = normalize_text(str(app.get("name", "")))
@@ -265,7 +279,7 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
                 continue
             if app_name and (app_name in target_phrase or target_phrase in app_name):
                 return {"kind": "local", "action": "launch_app", "value": app_id, "reply": f"Abriendo {app.get('name', app_id)}."}
-        # Then check Spanish aliases
+        # Spanish aliases mapped to apps.json
         for app_id, kw_list in _APP_ALIASES.items():
             if any(kw in target_phrase for kw in kw_list):
                 return {"kind": "local", "action": "launch_app", "value": app_id, "reply": f"Abriendo {target_phrase}."}

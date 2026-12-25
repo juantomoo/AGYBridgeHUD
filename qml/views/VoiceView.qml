@@ -290,6 +290,27 @@ ColumnLayout {
                     }
                     Text { Layout.preferredWidth: 40; text: voiceCtrl.vadThreshold; color: "#CBE4F9"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
                 }
+                Text { text: "Voz TTS"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Repeater {
+                        model: voiceCtrl.availableVoices
+                        delegate: ActionButton {
+                            required property var modelData
+                            text: modelData.label
+                            accent: "#818CF8"
+                            active: voiceCtrl.speakVoice === modelData.id
+                            implicitWidth: 88
+                            implicitHeight: 24
+                            fontSize: 9
+                            onClicked: {
+                                voiceCtrl.setSpeakVoice(modelData.id)
+                                voiceCtrl.testSpeech()
+                            }
+                        }
+                    }
+                }
             }
 
             RowLayout {

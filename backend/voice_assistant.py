@@ -80,9 +80,10 @@ class VoiceAssistant(QObject):
             "greetingWords": ["hola", "ola", "oye", "ey", "hey", "ok"],
             "chimeEnabled": True,
             "speakReplies": True,
-            "speakVoice": "es-419",
-            "speakRate": 165,
-            "vadThreshold": 480,
+            "speakVoice": "es-419+f3",
+            "speakRate": 158,
+            "speakPitch": 56,
+            "vadThreshold": 260,
             "silenceTimeoutSec": 1.3,
             "commandMaxSec": 12.0,
             "modelPath": "~/.local/share/agy-bridge-hud/models/vosk-model-small-es-0.42",
@@ -145,7 +146,26 @@ class VoiceAssistant(QObject):
 
     @pyqtProperty(int, notify=configChanged)
     def speakRate(self) -> int:
-        return int(self._config.get("speakRate", 165))
+        return int(self._config.get("speakRate", 158))
+
+    @pyqtProperty(str, notify=configChanged)
+    def speakVoice(self) -> str:
+        return str(self._config.get("speakVoice", "es-419+f3"))
+
+    @pyqtProperty(int, notify=configChanged)
+    def speakPitch(self) -> int:
+        return int(self._config.get("speakPitch", 56))
+
+    @pyqtProperty("QVariantList", constant=True)
+    def availableVoices(self) -> list[dict]:
+        return [
+            {"id": "es-419+f3", "label": "Fem 3 (Lat)"},
+            {"id": "es-419+f4", "label": "Fem 4 (Suave)"},
+            {"id": "es-419+f2", "label": "Fem 2 (Clara)"},
+            {"id": "es-419+f1", "label": "Fem 1 (Aguda)"},
+            {"id": "es-419+f5", "label": "Fem 5 (Grave)"},
+            {"id": "es+f3", "label": "Fem ES"},
+        ]
 
     @pyqtProperty(bool, notify=configChanged)
     def modelReady(self) -> bool:
@@ -288,6 +308,22 @@ class VoiceAssistant(QObject):
         self._save_config()
         self.configChanged.emit()
 
+    @pyqtSlot(str)
+    def setSpeakVoice(self, voice_id: str) -> None:
+        val = (voice_id or "").strip()
+        if val:
+            self._config["speakVoice"] = val
+            self._save_config()
+            self.configChanged.emit()
+            self._dlog("OK", f"Voz cambiada a {val}")
+
+    @pyqtSlot(int)
+    def setSpeakPitch(self, pitch: int) -> None:
+        val = max(25, min(90, int(pitch)))
+        self._config["speakPitch"] = val
+        self._save_config()
+        self.configChanged.emit()
+
     @pyqtSlot()
     def testChime(self) -> None:
         play_sound("wake")
@@ -406,8 +442,9 @@ class VoiceAssistant(QObject):
                 self._send_worker({"cmd": "pause"})
             speak_text(
                 text,
-                voice=str(self._config.get("speakVoice", "es-419")),
-                rate=int(self._config.get("speakRate", 165)),
+                voice=str(self._config.get("speakVoice", "es-419+f3")),
+                rate=int(self._config.get("speakRate", 158)),
+                pitch=int(self._config.get("speakPitch", 56)),
                 on_done=self._on_speech_done,
             )
 
@@ -462,6 +499,8 @@ class VoiceAssistant(QObject):
                 self._launcher.systemAction(str(val))
             elif action == "launch_app":
                 self._launcher.launchApp(str(val))
+            elif action == "launch_bin":
+                self._launcher.launchBinaryOrApp(str(val))
             elif action == "hud_show":
                 self.hudRequested.emit("show", int(val or 0))
             elif action == "hud_hide":

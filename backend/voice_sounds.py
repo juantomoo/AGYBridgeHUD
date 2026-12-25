@@ -97,7 +97,7 @@ def play_sound(kind: str, blocking: bool = False) -> None:
         threading.Thread(target=_run, daemon=True).start()
 
 
-def speak_text(text: str, voice: str = "es-419", rate: int = 165, on_done=None) -> None:
+def speak_text(text: str, voice: str = "es-419+f3", rate: int = 158, pitch: int = 56, on_done=None) -> None:
     """Speaks concise text asynchronously via espeak-ng (optional zero-RAM TTS)."""
     clean = (text or "").strip()
     if not clean or not shutil.which("espeak-ng"):
@@ -108,7 +108,13 @@ def speak_text(text: str, voice: str = "es-419", rate: int = 165, on_done=None) 
     def _run() -> None:
         try:
             subprocess.run(
-                ["espeak-ng", "-v", voice, "-s", str(max(110, min(260, int(rate)))), clean[:320]],
+                [
+                    "espeak-ng",
+                    "-v", voice,
+                    "-s", str(max(110, min(260, int(rate)))),
+                    "-p", str(max(20, min(95, int(pitch)))),
+                    clean[:320],
+                ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=20.0,

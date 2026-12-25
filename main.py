@@ -339,7 +339,8 @@ def _send_simple_ipc(command: str) -> bool:
         return False
     sock.write((command + "\n").encode("utf-8"))
     sock.flush()
-    sock.waitForBytesWritten(250)
+    if sock.state() == QLocalSocket.LocalSocketState.ConnectedState and sock.bytesToWrite() > 0:
+        sock.waitForBytesWritten(250)
     sock.disconnectFromServer()
     return True
 
@@ -687,7 +688,8 @@ def main() -> int:
             resp = dispatch_ipc(raw)
             conn.write((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8"))
             conn.flush()
-            conn.waitForBytesWritten(400)
+            if conn.state() == QLocalSocket.LocalSocketState.ConnectedState and conn.bytesToWrite() > 0:
+                conn.waitForBytesWritten(400)
         conn.disconnectFromServer()
 
     server.newConnection.connect(handle_new_connection)

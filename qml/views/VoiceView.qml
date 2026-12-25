@@ -272,7 +272,7 @@ ColumnLayout {
                     spacing: 8
                     Slider {
                         id: vadSlider
-                        from: 150; to: 1800; stepSize: 30
+                        from: 100; to: 1500; stepSize: 20
                         value: voiceCtrl.vadThreshold
                         Layout.fillWidth: true
                         onMoved: voiceCtrl.setVadThreshold(Math.round(value))

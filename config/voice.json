@@ -1,5 +1,5 @@
 {
-  "enabled": false,
+  "enabled": true,
   "assistantName": "Xisqua",
   "pronunciation": "Shiscua",
   "wakePhrases": [
@@ -33,7 +33,7 @@
   "speakReplies": true,
   "speakVoice": "es-419",
   "speakRate": 165,
-  "vadThreshold": 480,
+  "vadThreshold": 260,
   "silenceTimeoutSec": 1.3,
   "commandMaxSec": 12.0,
   "modelPath": "~/.local/share/agy-bridge-hud/models/vosk-model-small-es-0.42",

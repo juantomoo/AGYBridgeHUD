@@ -355,6 +355,12 @@ class VoiceAssistant(QObject):
                 play_sound("wake")
             self.notice.emit("ok", f"{self.assistantName} activa — te escucho")
             self.activityChanged.emit()
+        elif kind == "wake_miss":
+            heard = str(evt.get("text", "")).strip()
+            if heard:
+                self._live_partial = f"({heard})"
+                self._dlog("INFO", f"Escuché (sin wake): «{heard}»")
+                self.activityChanged.emit()
         elif kind == "partial":
             self._live_partial = str(evt.get("text", ""))
             self.activityChanged.emit()

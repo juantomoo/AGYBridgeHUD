@@ -106,14 +106,23 @@ def main() -> int:
     signal.signal(signal.SIGINT, handle_sig)
 
     try:
+        # Must use `pw-cat --record --raw`! `pw-record ... -` outputs Sun .au BIG-ENDIAN audio!
+        rec_cmd = ["pw-cat", "--record", "--raw", "--rate", str(SAMPLE_RATE), "--channels", "1", "--format", "s16", "-"]
         rec_proc = subprocess.Popen(
-            ["pw-record", "--rate", str(SAMPLE_RATE), "--channels", "1", "--format", "s16", "-"],
+            rec_cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
     except FileNotFoundError:
-        emit({"event": "error", "message": "pw-record no encontrado en el sistema"})
-        return 4
+        try:
+            rec_proc = subprocess.Popen(
+                ["arecord", "-q", "-f", "S16_LE", "-r", str(SAMPLE_RATE), "-c", "1", "-t", "raw"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            emit({"event": "error", "message": "No se encontró pw-cat ni arecord en el sistema"})
+            return 4
 
     mode = "idle"  # idle | awake | paused
     pre_roll: deque[bytes] = deque(maxlen=6)  # 600ms audio pre-roll so onset 'hola' isn't clipped
@@ -199,7 +208,7 @@ def main() -> int:
             chunk = stdout.read(CHUNK_BYTES)
             if not chunk:
                 if rec_proc.poll() is not None:
-                    emit({"event": "error", "message": "pw-record se cerró inesperadamente"})
+                    emit({"event": "error", "message": "La captura de audio se cerró inesperadamente"})
                     break
                 continue
 
@@ -234,12 +243,14 @@ def main() -> int:
                         enter_awake(text)
                 elif wake_active_until > 0:
                     # Flush trailing buffer once speech segment ended
-                    final_txt = json.loads(wake_rec.FinalResult()).get("text", "")
+                    final_txt = json.loads(wake_rec.FinalResult()).get("text", "").strip()
                     wake_active_until = 0.0
                     pre_roll.clear()
                     if final_txt and match_wake_grammar(final_txt, wake_phrases, assistant_name):
                         enter_awake(final_txt)
                     else:
+                        if final_txt:
+                            emit({"event": "wake_miss", "text": final_txt})
                         wake_rec.Reset()
 
             elif mode == "awake":

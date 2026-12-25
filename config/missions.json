@@ -1,0 +1,43 @@
+{
+  "missions": [
+    {
+      "id": "normal",
+      "name": "Normal",
+      "subtitle": "Equilibrado",
+      "accent": "#22D3EE",
+      "powerProfile": "balanced",
+      "brightness": 80,
+      "muteSpeaker": false,
+      "muteMic": false
+    },
+    {
+      "id": "enfoque",
+      "name": "Enfoque",
+      "subtitle": "Silencio + Ahorro",
+      "accent": "#10B981",
+      "powerProfile": "balanced",
+      "brightness": 65,
+      "pauseMedia": true,
+      "muteMic": true
+    },
+    {
+      "id": "dev",
+      "name": "Código",
+      "subtitle": "Rendimiento Máx",
+      "accent": "#818CF8",
+      "powerProfile": "performance",
+      "brightness": 85,
+      "muteSpeaker": false
+    },
+    {
+      "id": "reunion",
+      "name": "Reunión",
+      "subtitle": "Pausa + Audio",
+      "accent": "#F59E0B",
+      "pauseMedia": true,
+      "muteSpeaker": false,
+      "volume": 75,
+      "muteMic": false
+    }
+  ]
+}

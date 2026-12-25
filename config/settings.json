@@ -1,0 +1,14 @@
+{
+  "defaultModel": "gemini-helium-high",
+  "defaultEffort": "high",
+  "defaultMode": "auto",
+  "defaultWorkspace": "/home/juan/Datos/Datos Juan/ProyectosSoftware",
+  "workspaces": [
+    "/home/juan/Datos/Datos Juan/ProyectosSoftware",
+    "/home/juan/Datos/Datos Juan/ProyectosSoftware/juantomoo",
+    "/home/juan/Cerebro",
+    "/home/juan/Datos/Datos Juan/ProyectosSoftware/agy-bridge-hud"
+  ],
+  "alwaysOnTop": false,
+  "resumeEnabled": true
+}

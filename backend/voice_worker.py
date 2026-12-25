@@ -12,6 +12,7 @@ Reads JSON commands on stdin and emits NDJSON events on stdout:
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import queue
@@ -43,6 +44,9 @@ def emit(payload: dict) -> None:
     sys.stdout.flush()
 
 
+WHISPER_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "whisper_models"
+
+
 def calc_rms(raw: bytes) -> int:
     if not raw or len(raw) < 2:
         return 0
@@ -50,6 +54,41 @@ def calc_rms(raw: bytes) -> int:
     if arr.size == 0:
         return 0
     return int(np.sqrt(np.mean(arr.astype(np.float32) ** 2)))
+
+
+def transcribe_whisper(raw_pcm: bytes, model_name: str, initial_prompt: str) -> str:
+    """One-shot local faster-whisper transcription directly from raw s16le PCM (frees RAM afterward)."""
+    if len(raw_pcm) < SAMPLE_RATE:  # < 0.5 s audio
+        return ""
+    if not WHISPER_DIR.is_dir():
+        return ""
+    wm = None
+    try:
+        from faster_whisper import WhisperModel
+
+        audio = np.frombuffer(raw_pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        wm = WhisperModel(
+            model_name,
+            device="cpu",
+            compute_type="int8",
+            download_root=str(WHISPER_DIR),
+            cpu_threads=4,
+            local_files_only=True,
+        )
+        segs, _ = wm.transcribe(
+            audio,
+            language="es",
+            beam_size=1,
+            initial_prompt=initial_prompt or None,
+            condition_on_previous_text=False,
+        )
+        return " ".join(s.text.strip() for s in segs).strip()
+    except Exception:
+        return ""
+    finally:
+        if wm is not None:
+            del wm
+        gc.collect()
 
 
 def main() -> int:
@@ -61,6 +100,9 @@ def main() -> int:
     vad_threshold = max(80, int(cfg.get("vadThreshold", 480)))
     silence_timeout = max(0.7, float(cfg.get("silenceTimeoutSec", 1.3)))
     command_max_sec = max(4.0, float(cfg.get("commandMaxSec", 12.0)))
+    command_engine = str(cfg.get("commandEngine", "whisper")).lower()
+    whisper_model = str(cfg.get("whisperModel", "small"))
+    whisper_prompt = str(cfg.get("whisperPrompt", ""))
 
     if not os.path.isdir(model_path):
         emit({"event": "error", "message": f"Modelo Vosk no encontrado en {model_path}"})
@@ -124,8 +166,10 @@ def main() -> int:
             emit({"event": "error", "message": "No se encontró pw-cat ni arecord en el sistema"})
             return 4
 
-    mode = "idle"  # idle | awake | paused
+    mode = "idle"  # idle | awake | transcribing | paused
     pre_roll: deque[bytes] = deque(maxlen=6)  # 600ms audio pre-roll so onset 'hola' isn't clipped
+    awake_pre: deque[bytes] = deque(maxlen=4)  # 400ms pre-roll inside awake mode
+    awake_pcm: list[bytes] = []
     in_speech = False
     last_speech_ts = 0.0
     awake_start_ts = 0.0
@@ -133,8 +177,14 @@ def main() -> int:
     last_partial = ""
     last_level_ts = 0.0
     wake_active_until = 0.0
+    emit_lock = threading.Lock()
+    result_q: queue.Queue[str] = queue.Queue()
 
-    emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
+    def safe_emit(payload: dict) -> None:
+        with emit_lock:
+            emit(payload)
+
+    safe_emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
 
     def enter_awake(reason: str) -> None:
         nonlocal mode, in_speech, last_speech_ts, awake_start_ts, ignore_until_ts, last_partial
@@ -146,23 +196,44 @@ def main() -> int:
         # Brief guard prevents the activation chime from entering command transcription.
         ignore_until_ts = now + 0.45
         last_partial = ""
+        awake_pre.clear()
+        awake_pcm.clear()
         cmd_rec.Reset()
         wake_rec.Reset()
-        emit({"event": "wake", "matched": reason})
-        emit({"event": "state", "state": "awake", "detail": "Te escucho..."})
+        safe_emit({"event": "wake", "matched": reason})
+        safe_emit({"event": "state", "state": "awake", "detail": "Te escucho..."})
 
-    def finish_awake(text: str) -> None:
+    def _emit_final_command(text: str) -> None:
         nonlocal mode, in_speech, last_partial, ignore_until_ts
         clean = (text or "").strip()
         mode = "idle"
         in_speech = False
         last_partial = ""
         pre_roll.clear()
+        awake_pre.clear()
+        awake_pcm.clear()
         wake_rec.Reset()
         cmd_rec.Reset()
         ignore_until_ts = time.monotonic() + 0.35
-        emit({"event": "command", "text": clean})
-        emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
+        safe_emit({"event": "command", "text": clean})
+        safe_emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
+
+    def finish_awake(vosk_text: str) -> None:
+        nonlocal mode
+        raw_audio = b"".join(awake_pcm)
+        awake_pcm.clear()
+        awake_pre.clear()
+        if command_engine == "whisper" and raw_audio and len(raw_audio) >= SAMPLE_RATE and WHISPER_DIR.is_dir():
+            mode = "transcribing"
+            safe_emit({"event": "state", "state": "processing", "detail": "Transcribiendo con precisión..."})
+
+            def _worker(pcm: bytes, fallback: str) -> None:
+                txt = transcribe_whisper(pcm, whisper_model, whisper_prompt)
+                result_q.put(txt or fallback)
+
+            threading.Thread(target=_worker, args=(raw_audio, vosk_text), daemon=True).start()
+            return
+        _emit_final_command(vosk_text)
 
     try:
         stdout = rec_proc.stdout
@@ -202,13 +273,18 @@ def main() -> int:
                     grammar_list = build_wake_grammar(assistant_name, wake_phrases, greeting_words)
                     wake_rec = KaldiRecognizer(model, SAMPLE_RATE, json.dumps(grammar_list, ensure_ascii=False))
 
+            while not result_q.empty():
+                final_cmd = result_q.get_nowait()
+                if mode == "transcribing":
+                    _emit_final_command(final_cmd)
+
             if stop_flag.is_set():
                 break
 
             chunk = stdout.read(CHUNK_BYTES)
             if not chunk:
                 if rec_proc.poll() is not None:
-                    emit({"event": "error", "message": "La captura de audio se cerró inesperadamente"})
+                    safe_emit({"event": "error", "message": "La captura de audio se cerró inesperadamente"})
                     break
                 continue
 
@@ -216,9 +292,9 @@ def main() -> int:
             rms = calc_rms(chunk)
             if now - last_level_ts >= 0.15:
                 last_level_ts = now
-                emit({"event": "level", "rms": rms})
+                safe_emit({"event": "level", "rms": rms})
 
-            if mode == "paused" or now < ignore_until_ts:
+            if mode in ("paused", "transcribing") or now < ignore_until_ts:
                 continue
 
             if mode == "idle":
@@ -255,8 +331,15 @@ def main() -> int:
 
             elif mode == "awake":
                 if rms >= vad_threshold:
+                    if not in_speech:
+                        awake_pcm.extend(awake_pre)
+                        awake_pre.clear()
                     in_speech = True
                     last_speech_ts = now
+                if in_speech:
+                    awake_pcm.append(chunk)
+                else:
+                    awake_pre.append(chunk)
 
                 done = cmd_rec.AcceptWaveform(chunk)
                 if done:

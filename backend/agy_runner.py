@@ -37,6 +37,7 @@ class AgyRunner(QObject):
     configChanged = pyqtSignal()
     criticalChanged = pyqtSignal()
     turnFinished = pyqtSignal(int, bool)  # (exit_code, quota_triggered)
+    replyReady = pyqtSignal(str)
     quotaErrorDetected = pyqtSignal(str)
     notice = pyqtSignal(str, str)
 
@@ -91,6 +92,7 @@ class AgyRunner(QObject):
         self._deny_kind: str = "command"
         self._quota_in_turn: bool = False
         self._skipping_unsandboxed_warn: bool = False
+        self._turn_reply_buf: str = ""
         self._last_conversation_id: str = ""
 
         self._pending_critical_prompt: str = ""
@@ -432,6 +434,7 @@ class AgyRunner(QObject):
         self._deny_kind = "command"
         self._quota_in_turn = False
         self._skipping_unsandboxed_warn = False
+        self._turn_reply_buf = ""
         self._busy = True
 
         perm_tag = {"auto": " · ADMIN", "sandbox": " · SANDBOX", "safe": " · SEGURO"}[self._permission_mode]
@@ -518,6 +521,7 @@ class AgyRunner(QObject):
             delta = step_obj.get("text_delta")
             if isinstance(delta, str) and delta:
                 self._streamed_any = True
+                self._turn_reply_buf += delta
                 self.append_output(delta)
             elif step_type not in ("", "user_input", "agent_response") and state == "ACTIVE":
                 self._tool_count_in_turn += 1
@@ -547,6 +551,7 @@ class AgyRunner(QObject):
             has_resp = isinstance(resp, str) and bool(resp.strip())
             if not self._streamed_any and has_resp:
                 self._streamed_any = True
+                self._turn_reply_buf = resp
                 self.append_output(resp if resp.endswith("\n") else resp + "\n")
             err_msg = result_obj.get("error")
             if err_msg:
@@ -654,7 +659,11 @@ class AgyRunner(QObject):
         self._active_task_label = "En espera"
         self.append_output(f"\n■ Finalizado (exit {exit_code})\n")
         self.stateChanged.emit()
+        reply_text = self._turn_reply_buf.strip()
+        self._turn_reply_buf = ""
         self.turnFinished.emit(int(exit_code), bool(self._quota_in_turn))
+        if int(exit_code) == 0 and reply_text:
+            self.replyReady.emit(reply_text)
 
     def _on_proc_error(self, _error) -> None:
         if self._busy:

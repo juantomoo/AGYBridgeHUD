@@ -338,8 +338,29 @@ ColumnLayout {
                 anchors.margins: 10
                 clip: true
 
+                function scrollToBottom() {
+                    if (!outArea.selectedText) {
+                        outArea.cursorPosition = outArea.length
+                    }
+                    var flick = outScroll.contentItem
+                    if (!flick) return
+                    var totalH = Math.max(outArea.contentHeight, (typeof flick.contentHeight === "number" ? flick.contentHeight : 0))
+                    var viewH = Math.max(0, (typeof flick.height === "number" && flick.height > 0 ? flick.height : outScroll.height))
+                    var targetY = Math.max(0, totalH - viewH)
+                    if (typeof flick.contentY === "number") {
+                        flick.contentY = targetY
+                    } else if (outScroll.ScrollBar && outScroll.ScrollBar.vertical) {
+                        outScroll.ScrollBar.vertical.position = Math.max(0, 1 - outScroll.ScrollBar.vertical.size)
+                    }
+                }
+
+                onVisibleChanged: {
+                    if (visible) Qt.callLater(scrollToBottom)
+                }
+
                 TextArea {
                     id: outArea
+                    width: Math.max(100, outScroll.availableWidth)
                     readOnly: true
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
@@ -350,7 +371,14 @@ ColumnLayout {
                     text: agyBridge.outputLog
                     background: null
                     onTextChanged: {
-                        outScroll.ScrollBar.vertical.position = Math.max(0, 1 - outScroll.ScrollBar.vertical.size)
+                        if (autoScrollBtn.active) {
+                            Qt.callLater(outScroll.scrollToBottom)
+                        }
+                    }
+                    onContentHeightChanged: {
+                        if (autoScrollBtn.active) {
+                            Qt.callLater(outScroll.scrollToBottom)
+                        }
                     }
                 }
             }
@@ -579,6 +607,20 @@ ColumnLayout {
                 implicitHeight: 28
                 fontSize: 10
                 onClicked: agyBridge.clearOutput()
+            }
+            ActionButton {
+                id: autoScrollBtn
+                property bool autoFollow: true
+                text: autoFollow ? "FINAL: ON" : "FINAL: OFF"
+                accent: autoFollow ? "#10B981" : "#64748B"
+                active: autoFollow
+                implicitWidth: 92
+                implicitHeight: 28
+                fontSize: 10
+                onClicked: {
+                    autoFollow = !autoFollow
+                    if (autoFollow) Qt.callLater(outScroll.scrollToBottom)
+                }
             }
             ActionButton {
                 text: agyBridge.resumeEnabled ? "MEMORIA: ON" : "MEMORIA: OFF"

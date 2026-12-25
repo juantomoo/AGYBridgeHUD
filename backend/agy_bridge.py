@@ -27,6 +27,7 @@ class AgyBridge(QObject):
     configChanged = pyqtSignal()
     authChanged = pyqtSignal()
     criticalChanged = pyqtSignal()
+    replyReady = pyqtSignal(str)
     notice = pyqtSignal(str, str)
 
     def __init__(self, settings_path: Path, debug_bus=None, parent: QObject | None = None) -> None:
@@ -58,6 +59,7 @@ class AgyBridge(QObject):
         self.runner.criticalChanged.connect(self.criticalChanged)
         self.runner.quotaErrorDetected.connect(self.auth.trigger_quota_exhausted)
         self.runner.turnFinished.connect(self._on_turn_finished)
+        self.runner.replyReady.connect(self.replyReady)
         self.runner.notice.connect(self.notice)
 
         self._local_timer = QTimer(self)

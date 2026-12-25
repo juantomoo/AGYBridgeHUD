@@ -9,6 +9,7 @@ ColumnLayout {
 
     function stateColor() {
         if (voiceCtrl.state === "awake") return "#F59E0B"
+        if (voiceCtrl.state === "processing") return "#38BDF8"
         if (voiceCtrl.state === "listening") return "#10B981"
         if (voiceCtrl.state === "speaking") return "#818CF8"
         if (voiceCtrl.state === "loading") return "#38BDF8"
@@ -18,6 +19,7 @@ ColumnLayout {
 
     function stateLabel() {
         if (voiceCtrl.state === "awake") return "ESCUCHANDO ORDEN"
+        if (voiceCtrl.state === "processing") return "TRANSCRIBIENDO..."
         if (voiceCtrl.state === "listening") return "EN GUARDIA («HOLA " + voiceCtrl.assistantName.toUpperCase() + "»)"
         if (voiceCtrl.state === "speaking") return "RESPONDIENDO"
         if (voiceCtrl.state === "loading") return "CARGANDO MODELO..."
@@ -68,7 +70,7 @@ ColumnLayout {
         Layout.preferredHeight: 170
         Layout.minimumHeight: 162
         title: "Asistente de Voz · " + voiceCtrl.assistantName + " (" + voiceCtrl.pronunciation + ")"
-        subtitle: voiceCtrl.modelReady ? "Vosk ES + Piper neural offline" : "Modelo no encontrado"
+        subtitle: voiceCtrl.modelReady ? "Vosk wake + Whisper ES + Piper neural" : "Modelo no encontrado"
         accent: root.stateColor()
 
         RowLayout {

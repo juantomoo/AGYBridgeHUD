@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -53,6 +56,10 @@ class VoiceAssistant(QObject):
         self._live_partial: str = ""
         self._audio_level: int = 0
         self._buf: str = ""
+        self._awaiting_agy_reply: bool = False
+
+        self._agy.replyReady.connect(self._on_agy_reply)
+        self._agy.runner.turnFinished.connect(self._on_agy_turn_finished)
 
         self._worker = QProcess(self)
         self._worker.readyReadStandardOutput.connect(self._on_stdout)
@@ -420,6 +427,50 @@ class VoiceAssistant(QObject):
             self.stateChanged.emit()
 
     # ---------- Command execution ----------
+    @staticmethod
+    def _clean_for_speech(text: str) -> str:
+        t = re.sub(r"```[\s\S]*?```", " ", text or "")
+        t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)
+        t = re.sub(r"https?://\S+", "", t)
+        t = re.sub(r"[`*_#>~]", "", t)
+        t = re.sub(r"^\s*[-•]\s+", "", t, flags=re.MULTILINE)
+        t = re.sub(r"\s+", " ", t).strip()
+        if len(t) > 420:
+            cut = t[:420].rfind(".")
+            t = t[: cut + 1] if cut >= 120 else t[:420]
+        return t
+
+    @pyqtSlot(str)
+    def _on_agy_reply(self, reply: str) -> None:
+        if not self._awaiting_agy_reply:
+            return
+        self._awaiting_agy_reply = False
+        spoken = self._clean_for_speech(reply)
+        if spoken:
+            self._dlog("OK", f"Leyendo respuesta AGY ({len(spoken)} chars)")
+            self._respond(spoken, speak=True, chime="done")
+
+    @pyqtSlot(int, bool)
+    def _on_agy_turn_finished(self, exit_code: int, _quota: bool) -> None:
+        if self._awaiting_agy_reply and exit_code != 0:
+            self._awaiting_agy_reply = False
+
+    def _close_safe_bin(self, bin_name: str) -> None:
+        allowed = {"strawberry", "vlc", "kcalc", "kwrite", "okular", "gwenview", "systemsettings", "plasma-systemmonitor", "spectacle", "firefox"}
+        if bin_name not in allowed:
+            return
+        try:
+            if bin_name in ("strawberry", "vlc") and shutil.which("qdbus-qt6"):
+                res = subprocess.run(
+                    ["qdbus-qt6", f"org.mpris.MediaPlayer2.{bin_name}", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Quit"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0, check=False,
+                )
+                if res.returncode == 0:
+                    return
+            subprocess.run(["pkill", "-x", bin_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0, check=False)
+        except Exception as exc:
+            self._dlog("WARN", f"No se pudo cerrar {bin_name}: {exc}")
+
     @pyqtSlot(str, str)
     def _emit_notice(self, level: str, msg: str) -> None:
         self._dlog("INFO" if level != "error" else "ERROR", msg)
@@ -515,6 +566,8 @@ class VoiceAssistant(QObject):
                 self._launcher.launchApp(str(val))
             elif action == "launch_bin":
                 self._launcher.launchBinaryOrApp(str(val))
+            elif action == "close_bin":
+                self._close_safe_bin(str(val))
             elif action == "hud_show":
                 self.hudRequested.emit("show", int(val or 0))
             elif action == "hud_hide":
@@ -540,10 +593,11 @@ class VoiceAssistant(QObject):
             self.notice.emit("ok", f"{self.assistantName}: {reply}")
             return
 
-        # Complex / research command -> dispatch directly to AGY!
+        # Complex / research command -> dispatch directly to AGY and read the final answer aloud!
         persona = str(self._config.get("personaPrompt", "")).format(name=self.assistantName, pron=self.pronunciation)
         full_prompt = f"[{self.assistantName} voz] {persona}\n\nOrden por voz: {text}"
-        self._respond(f"Enviando a AGY: {text}", chime="done")
+        self._awaiting_agy_reply = True
+        self._respond("En ello.", chime="done")
         self.hudRequested.emit("tab", 1)
         self._agy.sendPrompt(full_prompt)
 

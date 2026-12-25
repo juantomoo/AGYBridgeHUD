@@ -38,6 +38,13 @@ _SYSTEM_BIN_ALIASES: dict[str, tuple[str, list[str]]] = {
     "systemsettings": ("Preferencias", ["preferencias", "configuracion", "ajustes"]),
     "plasma-systemmonitor": ("Monitor del sistema", ["monitor del sistema", "administrador de tareas"]),
     "spectacle": ("Spectacle", ["spectacle"]),
+    "strawberry": ("Strawberry", ["strawberry", "straw berry", "estroberi", "reproductor de musica", "reproductores de musica"]),
+}
+
+_CLOSEABLE_BINS: dict[str, tuple[str, list[str]]] = {
+    **_SYSTEM_BIN_ALIASES,
+    "vlc": ("VLC", ["vlc"]),
+    "firefox": ("Firefox", ["firefox", "navegador"]),
 }
 
 
@@ -181,8 +188,8 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
         return {"kind": "local", "action": "agy_kill", "reply": "Deteniendo agente."}
 
     # Media playback
-    if re.search(r"\b(pausa|pausar|deten la musica|para la musica|detener musica)\b", norm):
-        return {"kind": "local", "action": "media_pause", "reply": "Música en pausa."}
+    if re.search(r"\b(pausa|pausar|deten|detener|deten la musica|para la musica|para la reproduccion|detener musica|stop)\b", norm):
+        return {"kind": "local", "action": "media_pause", "reply": "Reproducción detenida."}
     if re.search(r"\b(reproduce|reproducir|pon musica|continua|reanuda|play|sigue la musica)\b", norm):
         return {"kind": "local", "action": "media_play", "reply": "Reproduciendo."}
     if re.search(r"\b(siguiente|proxima|otra cancion|salta|pasa de cancion)\b", norm):
@@ -262,11 +269,20 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
         if re.search(rf"\b(abre|muestra|ve a|ir a)\s+(la\s+|el\s+)?{kw}\b", norm):
             return {"kind": "local", "action": "hud_tab", "value": tab_idx, "reply": f"Abriendo vista {kw}."}
 
+    # App closer (safe allowlisted GUI apps / music players)
+    m_close = re.match(r"^(cierra|cierre|ciera|sierra|si era|cerrar|termina|sal de)\s+(.+)$", norm)
+    if m_close:
+        close_phrase = m_close.group(2).strip()
+        close_phrase = re.sub(r"^(el|la|los|las|un|una|mi|ese|esa)\s+(aplicacion\s+(de|para)\s+)?", "", close_phrase).strip()
+        for bin_name, (label, kw_list) in _CLOSEABLE_BINS.items():
+            if any(kw == close_phrase or kw in close_phrase for kw in kw_list):
+                return {"kind": "local", "action": "close_bin", "value": bin_name, "reply": f"Cerrando {label}."}
+
     # App launcher (match apps.json dynamically + common Spanish aliases + KDE system apps)
-    m_open = re.match(r"^(abre|abrir|ejecuta|ejecutar|inicia|iniciar|lanza|lanzar)\s+(.+)$", norm)
+    m_open = re.match(r"^(abre|abril|abrir|habre|ejecuta|ejecutar|inicia|iniciar|lanza|lanzar)\s+(.+)$", norm)
     if m_open:
         target_phrase = m_open.group(2).strip()
-        target_phrase = re.sub(r"^(el|la|un|una|mi|alguna|algun)\s+(aplicacion\s+(de|para)\s+)?", "", target_phrase).strip()
+        target_phrase = re.sub(r"^(el|la|los|las|un|una|mi|alguna|algun)\s+(aplicacion\s+(de|para)\s+)?", "", target_phrase).strip()
         # System KDE binaries first when explicitly named (e.g. calculadora, bloc de notas, preferencias)
         for bin_name, (label, kw_list) in _SYSTEM_BIN_ALIASES.items():
             if any(kw == target_phrase or kw in target_phrase for kw in kw_list):
@@ -284,15 +300,17 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
             if any(kw in target_phrase for kw in kw_list):
                 return {"kind": "local", "action": "launch_app", "value": app_id, "reply": f"Abriendo {target_phrase}."}
 
-    # System status readout (instant, 0 quota)
-    if re.search(r"\b(cuanta bateria|estado de la bateria|como esta la bateria)\b", norm):
-        return {"kind": "local", "action": "speak_status", "value": "battery", "reply": ""}
-    if re.search(r"\b(como esta el sistema|como esta el pc|estado del pc|cuanta memoria|cuanto disco)\b", norm):
-        return {"kind": "local", "action": "speak_status", "value": "system", "reply": ""}
-    if re.search(r"\b(que hora es|dime la hora)\b", norm):
-        return {"kind": "local", "action": "speak_status", "value": "time", "reply": ""}
-    if re.search(r"\b(quien eres|como te llamas)\b", norm):
-        return {"kind": "local", "action": "speak_status", "value": "identity", "reply": ""}
+    # System status readout (instant, 0 quota) — skip when user asks a compound query (e.g. time + weather)
+    is_compound = bool(re.search(r"\b(clima|pronostico|temperatura|lluvia|noticias|busca|buscar|investiga|y el |y la |y dime|y como|y que)\b", norm))
+    if not is_compound:
+        if re.search(r"\b(cuanta bateria|estado de la bateria|como esta la bateria)\b", norm):
+            return {"kind": "local", "action": "speak_status", "value": "battery", "reply": ""}
+        if re.search(r"\b(como esta el sistema|como esta el pc|estado del pc|cuanta memoria|cuanto disco)\b", norm):
+            return {"kind": "local", "action": "speak_status", "value": "system", "reply": ""}
+        if re.search(r"\b(que hora es|dime la hora)\b", norm):
+            return {"kind": "local", "action": "speak_status", "value": "time", "reply": ""}
+        if re.search(r"\b(quien eres|como te llamas)\b", norm):
+            return {"kind": "local", "action": "speak_status", "value": "identity", "reply": ""}
 
     # Everything else goes straight to AGY!
     return {"kind": "agy", "prompt": transcript.strip(), "reply": "En ello."}

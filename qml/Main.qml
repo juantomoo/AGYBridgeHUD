@@ -74,6 +74,10 @@ Window {
         target: bridgeHost
         function onNotice(level, message) { win.showToast(level, message) }
     }
+    Connections {
+        target: voiceCtrl
+        function onNotice(level, message) { win.showToast(level, message) }
+    }
 
     Shortcut {
         sequence: "Escape"
@@ -98,6 +102,10 @@ Window {
     Shortcut {
         sequence: "Ctrl+5"
         onActivated: win.currentTab = 4
+    }
+    Shortcut {
+        sequence: "Ctrl+6"
+        onActivated: win.currentTab = 5
     }
 
     // Outer frame border
@@ -179,14 +187,19 @@ Window {
                                 { idx: 1, label: "CONSOLA", key: "2" },
                                 { idx: 2, label: "MCP", key: "3" },
                                 { idx: 3, label: "SISTEMA", key: "4" },
-                                { idx: 4, label: debugBus.errorCount > 0 ? "DEBUG (" + debugBus.errorCount + ")" : "DEBUG", key: "5" }
+                                { idx: 4, label: debugBus.errorCount > 0 ? "DEBUG (" + debugBus.errorCount + ")" : "DEBUG", key: "5" },
+                                { idx: 5, label: voiceCtrl.running ? voiceCtrl.assistantName.toUpperCase() + " ●" : "VOZ", key: "6" }
                             ]
                             delegate: ActionButton {
                                 required property var modelData
                                 text: modelData.label
                                 badge: modelData.key
                                 active: win.currentTab === modelData.idx
-                                accent: (modelData.idx === 4 && debugBus.errorCount > 0) ? "#F43F5E" : (modelData.idx === 1 && agyBridge.busy ? "#F59E0B" : "#22D3EE")
+                                accent: (modelData.idx === 5 && voiceCtrl.state === "awake")
+                                        ? "#F59E0B"
+                                        : ((modelData.idx === 5 && voiceCtrl.running)
+                                           ? "#10B981"
+                                           : ((modelData.idx === 4 && debugBus.errorCount > 0) ? "#F43F5E" : (modelData.idx === 1 && agyBridge.busy ? "#F59E0B" : "#22D3EE")))
                                 implicitHeight: 32
                                 fontSize: 10
                                 onClicked: win.currentTab = modelData.idx
@@ -256,6 +269,7 @@ Window {
                 }
                 SystemView {}
                 DebugView {}
+                VoiceView {}
             }
 
             // ---------- Status Footer ----------
@@ -287,7 +301,7 @@ Window {
                     Item { Layout.fillWidth: true }
 
                     Text {
-                        text: "Ctrl+1-5 Vistas  ·  Esc Ocultar (Atajo toggle)"
+                        text: "Ctrl+1-6 Vistas  ·  Esc Ocultar (Atajo toggle)"
                         color: "#4F6B88"
                         font.family: "JetBrains Mono"
                         font.pixelSize: 9

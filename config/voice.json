@@ -1,0 +1,42 @@
+{
+  "enabled": false,
+  "assistantName": "Xisqua",
+  "pronunciation": "Shiscua",
+  "wakePhrases": [
+    "hola is cua",
+    "hola chi cua",
+    "hola si cua",
+    "hola chis cua",
+    "hola es cua",
+    "hola si es cua",
+    "hola chispa",
+    "hola chispas",
+    "hola cisco",
+    "hola fiscal",
+    "hola fisco",
+    "hola lisboa",
+    "oye is cua",
+    "oye chi cua",
+    "oye si cua",
+    "oye chis cua",
+    "oye chispa"
+  ],
+  "greetingWords": [
+    "hola",
+    "ola",
+    "oye",
+    "ey",
+    "hey",
+    "ok"
+  ],
+  "chimeEnabled": true,
+  "speakReplies": true,
+  "speakVoice": "es-419",
+  "speakRate": 165,
+  "vadThreshold": 480,
+  "silenceTimeoutSec": 1.3,
+  "commandMaxSec": 12.0,
+  "modelPath": "~/.local/share/agy-bridge-hud/models/vosk-model-small-es-0.42",
+  "personaPrompt": "Responde en español como {name} (pronunciado {pron}), el asistente de voz de AGY Bridge HUD en Linux. Sé muy breve, claro y práctico (1 a 3 frases cortas, sin bloques de código ni rodeos).",
+  "requireGreeting": true
+}

@@ -1,0 +1,505 @@
+"""Standalone voice assistant controller ('Hola Xisqua') for AGY Bridge HUD."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
+
+from backend.voice_router import route_command
+from backend.voice_sounds import ensure_sounds, play_sound, speak_text
+
+
+class VoiceAssistant(QObject):
+    """Owns config/voice.json, low-CPU wake worker subprocess, chimes, and command routing."""
+
+    stateChanged = pyqtSignal()
+    configChanged = pyqtSignal()
+    activityChanged = pyqtSignal()
+    hudRequested = pyqtSignal(str, int)  # ('show'|'hide'|'tab', tab_idx)
+    _resumeRequested = pyqtSignal()
+    notice = pyqtSignal(str, str)
+
+    def __init__(
+        self,
+        config_path: Path,
+        agy_bridge,
+        media_ctrl,
+        device_ctrl,
+        app_launcher,
+        sys_mon,
+        debug_bus=None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._config_path = config_path
+        self._agy = agy_bridge
+        self._media = media_ctrl
+        self._device = device_ctrl
+        self._launcher = app_launcher
+        self._sys_mon = sys_mon
+        self._debug = debug_bus
+
+        self._config: dict = self._load_config()
+        self._state: str = "off"  # off | loading | listening | awake | processing | speaking | error
+        self._status_detail: str = f"En espera · Di «Hola {self.assistantName}» al activar"
+        self._last_heard: str = ""
+        self._last_reply: str = ""
+        self._live_partial: str = ""
+        self._audio_level: int = 0
+        self._buf: str = ""
+
+        self._worker = QProcess(self)
+        self._worker.readyReadStandardOutput.connect(self._on_stdout)
+        self._worker.readyReadStandardError.connect(self._on_stderr)
+        self._worker.finished.connect(self._on_finished)
+        self._resumeRequested.connect(self._schedule_resume)
+
+        ensure_sounds()
+        if self._config.get("enabled", False):
+            QTimer.singleShot(1400, self.startListening)
+
+    def _dlog(self, level: str, msg: str) -> None:
+        if self._debug is not None:
+            self._debug.log(level, "VOICE", msg)
+
+    # ---------- Config ----------
+    def _load_config(self) -> dict:
+        defaults = {
+            "enabled": False,
+            "assistantName": "Xisqua",
+            "pronunciation": "Shiscua",
+            "wakePhrases": [
+                "hola is cua", "hola chi cua", "hola si cua", "hola chis cua",
+                "hola es cua", "hola chispa", "hola cisco", "oye chis cua",
+            ],
+            "greetingWords": ["hola", "ola", "oye", "ey", "hey", "ok"],
+            "chimeEnabled": True,
+            "speakReplies": True,
+            "speakVoice": "es-419",
+            "speakRate": 165,
+            "vadThreshold": 480,
+            "silenceTimeoutSec": 1.3,
+            "commandMaxSec": 12.0,
+            "modelPath": "~/.local/share/agy-bridge-hud/models/vosk-model-small-es-0.42",
+            "personaPrompt": "Responde en español como {name} (pronunciado {pron}), el asistente de voz de AGY Bridge HUD en Linux. Sé muy breve, claro y práctico (1 a 3 frases cortas, sin bloques de código ni rodeos).",
+        }
+        try:
+            loaded = json.loads(self._config_path.read_text(encoding="utf-8"))
+            defaults.update(loaded)
+        except Exception:
+            pass
+        return defaults
+
+    def _save_config(self) -> None:
+        try:
+            self._config_path.parent.mkdir(parents=True, exist_ok=True)
+            self._config_path.write_text(json.dumps(self._config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        except OSError as exc:
+            self._dlog("WARN", f"No se pudo guardar voice.json: {exc}")
+
+    # ---------- Properties ----------
+    @pyqtProperty(bool, notify=stateChanged)
+    def running(self) -> bool:
+        return self._worker.state() != QProcess.ProcessState.NotRunning
+
+    @pyqtProperty(bool, notify=configChanged)
+    def enabled(self) -> bool:
+        return bool(self._config.get("enabled", False))
+
+    @pyqtProperty(str, notify=stateChanged)
+    def state(self) -> str:
+        return self._state
+
+    @pyqtProperty(str, notify=stateChanged)
+    def statusDetail(self) -> str:
+        return self._status_detail
+
+    @pyqtProperty(str, notify=configChanged)
+    def assistantName(self) -> str:
+        return str(self._config.get("assistantName", "Xisqua"))
+
+    @pyqtProperty(str, notify=configChanged)
+    def pronunciation(self) -> str:
+        return str(self._config.get("pronunciation", "Shiscua"))
+
+    @pyqtProperty(str, notify=configChanged)
+    def wakePhrasesText(self) -> str:
+        return ", ".join(self._config.get("wakePhrases", []))
+
+    @pyqtProperty(bool, notify=configChanged)
+    def chimeEnabled(self) -> bool:
+        return bool(self._config.get("chimeEnabled", True))
+
+    @pyqtProperty(bool, notify=configChanged)
+    def speakReplies(self) -> bool:
+        return bool(self._config.get("speakReplies", True))
+
+    @pyqtProperty(int, notify=configChanged)
+    def vadThreshold(self) -> int:
+        return int(self._config.get("vadThreshold", 480))
+
+    @pyqtProperty(int, notify=configChanged)
+    def speakRate(self) -> int:
+        return int(self._config.get("speakRate", 165))
+
+    @pyqtProperty(bool, notify=configChanged)
+    def modelReady(self) -> bool:
+        mp = os.path.expanduser(str(self._config.get("modelPath", "")))
+        return os.path.isdir(mp)
+
+    @pyqtProperty(str, notify=activityChanged)
+    def lastHeard(self) -> str:
+        return self._last_heard
+
+    @pyqtProperty(str, notify=activityChanged)
+    def lastReply(self) -> str:
+        return self._last_reply
+
+    @pyqtProperty(str, notify=activityChanged)
+    def livePartial(self) -> str:
+        return self._live_partial
+
+    @pyqtProperty(int, notify=activityChanged)
+    def audioLevel(self) -> int:
+        return self._audio_level
+
+    # ---------- Controls ----------
+    @pyqtSlot(bool)
+    def setEnabled(self, enabled: bool) -> None:
+        val = bool(enabled)
+        self._config["enabled"] = val
+        self._save_config()
+        self.configChanged.emit()
+        if val:
+            self.startListening()
+        else:
+            self.stopListening()
+
+    @pyqtSlot()
+    def toggleListening(self) -> None:
+        self.setEnabled(not self.running)
+
+    @pyqtSlot()
+    def startListening(self) -> None:
+        if self.running:
+            return
+        if not self.modelReady:
+            self._state = "error"
+            self._status_detail = "Falta el modelo Vosk (~39 MB)"
+            self.stateChanged.emit()
+            self.notice.emit("error", self._status_detail)
+            return
+        if self._media.micMuted:
+            self.notice.emit("warn", "Tu micrófono está silenciado — actívalo para decir «Hola " + self.assistantName + "»")
+
+        worker_script = str(Path(__file__).resolve().parent / "voice_worker.py")
+        self._buf = ""
+        self._state = "loading"
+        self._status_detail = "Iniciando escucha ligera..."
+        self.stateChanged.emit()
+        self._dlog("INFO", f"Iniciando worker de voz ({self.assistantName})")
+        self._worker.start(sys.executable, [worker_script, json.dumps(self._config, ensure_ascii=False)])
+
+    @pyqtSlot()
+    def stopListening(self) -> None:
+        if self.running:
+            self._send_worker({"cmd": "stop"})
+            QTimer.singleShot(900, self._force_stop_worker)
+        self._state = "off"
+        self._audio_level = 0
+        self._live_partial = ""
+        self._status_detail = "Escucha desactivada (0% CPU)"
+        self.stateChanged.emit()
+        self.activityChanged.emit()
+
+    def _force_stop_worker(self) -> None:
+        if self.running:
+            self._worker.kill()
+
+    def shutdown(self) -> None:
+        if self.running:
+            self._send_worker({"cmd": "stop"})
+            if not self._worker.waitForFinished(700):
+                self._worker.kill()
+                self._worker.waitForFinished(300)
+
+    @pyqtSlot()
+    def triggerNow(self) -> None:
+        """Manually enters command-listening mode without saying the wake phrase."""
+        if not self.running:
+            self._config["enabled"] = True
+            self._save_config()
+            self.configChanged.emit()
+            self.startListening()
+            QTimer.singleShot(1800, lambda: self._send_worker({"cmd": "trigger"}))
+            return
+        self._send_worker({"cmd": "trigger"})
+
+    @pyqtSlot(str, str, str)
+    def saveVoiceSettings(self, name: str, pronunciation: str, phrases_csv: str) -> None:
+        clean_name = (name or "").strip() or "Xisqua"
+        clean_pron = (pronunciation or "").strip() or clean_name
+        phrases = [p.strip().lower() for p in (phrases_csv or "").split(",") if p.strip()]
+        self._config["assistantName"] = clean_name
+        self._config["pronunciation"] = clean_pron
+        if phrases:
+            self._config["wakePhrases"] = phrases
+        self._save_config()
+        self.configChanged.emit()
+        if self.running:
+            self._send_worker({
+                "cmd": "config",
+                "assistantName": clean_name,
+                "wakePhrases": self._config["wakePhrases"],
+            })
+        self._dlog("OK", f"Asistente actualizado: {clean_name} ({clean_pron})")
+        self.notice.emit("ok", f"Asistente guardado: «Hola {clean_name}»")
+
+    @pyqtSlot(bool)
+    def setChimeEnabled(self, enabled: bool) -> None:
+        self._config["chimeEnabled"] = bool(enabled)
+        self._save_config()
+        self.configChanged.emit()
+
+    @pyqtSlot(bool)
+    def setSpeakReplies(self, enabled: bool) -> None:
+        self._config["speakReplies"] = bool(enabled)
+        self._save_config()
+        self.configChanged.emit()
+
+    @pyqtSlot(int)
+    def setVadThreshold(self, threshold: int) -> None:
+        val = max(100, min(2500, int(threshold)))
+        self._config["vadThreshold"] = val
+        self._save_config()
+        self.configChanged.emit()
+        if self.running:
+            self._send_worker({"cmd": "config", "vadThreshold": val})
+
+    @pyqtSlot(int)
+    def setSpeakRate(self, rate: int) -> None:
+        val = max(120, min(240, int(rate)))
+        self._config["speakRate"] = val
+        self._save_config()
+        self.configChanged.emit()
+
+    @pyqtSlot()
+    def testChime(self) -> None:
+        play_sound("wake")
+
+    @pyqtSlot()
+    def testSpeech(self) -> None:
+        text = f"Hola, soy {self.pronunciation}. Puente de mando listo."
+        self._respond(text, speak=True)
+
+    @pyqtSlot(str)
+    def simulateCommand(self, text: str) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            return
+        self._handle_command(clean)
+
+    # ---------- Worker IPC ----------
+    def _send_worker(self, payload: dict) -> None:
+        if self.running:
+            self._worker.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    def _on_stdout(self) -> None:
+        raw = bytes(self._worker.readAllStandardOutput()).decode("utf-8", errors="replace")
+        self._buf += raw
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            self._handle_worker_event(line.strip())
+
+    def _on_stderr(self) -> None:
+        raw = bytes(self._worker.readAllStandardError()).decode("utf-8", errors="replace").strip()
+        if raw and "Ignoring word missing" not in raw:
+            self._dlog("WARN", f"worker: {raw[:200]}")
+
+    def _on_finished(self, exit_code: int, _status) -> None:
+        if self._state not in ("off", "error"):
+            self._state = "off"
+            self._status_detail = f"Worker finalizado (exit {exit_code})"
+            self._audio_level = 0
+            self.stateChanged.emit()
+            self.activityChanged.emit()
+
+    def _handle_worker_event(self, line: str) -> None:
+        if not line:
+            return
+        try:
+            evt = json.loads(line)
+        except json.JSONDecodeError:
+            return
+        kind = evt.get("event")
+        if kind == "level":
+            lvl = int(evt.get("rms", 0))
+            if abs(lvl - self._audio_level) >= 40 or (lvl == 0 and self._audio_level != 0):
+                self._audio_level = lvl
+                self.activityChanged.emit()
+        elif kind == "state":
+            st = str(evt.get("state", "off"))
+            self._state = st
+            self._status_detail = str(evt.get("detail", st))
+            self.stateChanged.emit()
+        elif kind == "wake":
+            matched = str(evt.get("matched", ""))
+            self._live_partial = ""
+            self._dlog("OK", f"Wake detectado: «{matched}»")
+            if self.chimeEnabled:
+                play_sound("wake")
+            self.notice.emit("ok", f"{self.assistantName} activa — te escucho")
+            self.activityChanged.emit()
+        elif kind == "partial":
+            self._live_partial = str(evt.get("text", ""))
+            self.activityChanged.emit()
+        elif kind == "command":
+            text = str(evt.get("text", "")).strip()
+            self._live_partial = ""
+            if text:
+                self._handle_command(text)
+            else:
+                if self.chimeEnabled:
+                    play_sound("cancel")
+                self._dlog("INFO", "Sin comando tras activación")
+            self.activityChanged.emit()
+        elif kind == "error":
+            msg = str(evt.get("message", "Error de voz"))
+            self._state = "error"
+            self._status_detail = msg
+            self._dlog("ERROR", msg)
+            if self.chimeEnabled:
+                play_sound("error")
+            self.notice.emit("error", msg)
+            self.stateChanged.emit()
+
+    # ---------- Command execution ----------
+    @pyqtSlot()
+    def _schedule_resume(self) -> None:
+        QTimer.singleShot(250, lambda: self._send_worker({"cmd": "resume"}))
+
+    def _on_speech_done(self) -> None:
+        try:
+            self._resumeRequested.emit()
+        except RuntimeError:
+            pass
+
+    def _respond(self, text: str, speak: bool | None = None, chime: str = "") -> None:
+        self._last_reply = text
+        self.activityChanged.emit()
+        if chime and self.chimeEnabled:
+            play_sound(chime)
+        should_speak = self.speakReplies if speak is None else speak
+        if should_speak and text:
+            if self.running:
+                self._send_worker({"cmd": "pause"})
+            speak_text(
+                text,
+                voice=str(self._config.get("speakVoice", "es-419")),
+                rate=int(self._config.get("speakRate", 165)),
+                on_done=self._on_speech_done,
+            )
+
+    def _handle_command(self, text: str) -> None:
+        self._last_heard = text
+        self.activityChanged.emit()
+        self._dlog("INFO", f"Orden: «{text}»")
+        decision = route_command(text, apps=self._launcher.apps)
+        kind = decision.get("kind")
+
+        if kind == "cancel":
+            self._respond(decision.get("reply") or "Cancelado.", chime="cancel")
+            return
+
+        if kind == "local":
+            action = decision.get("action")
+            val = decision.get("value")
+            reply = str(decision.get("reply", "Hecho."))
+            if action == "agy_kill":
+                self._agy.killActiveTask()
+            elif action == "media_pause" and self._media.status == "Playing":
+                self._media.playPause()
+            elif action == "media_play" and self._media.status != "Playing":
+                self._media.playPause()
+            elif action == "media_next":
+                self._media.nextTrack()
+            elif action == "media_prev":
+                self._media.prevTrack()
+            elif action == "mute":
+                if bool(val) != self._media.muted:
+                    self._media.toggleMute()
+            elif action == "mic_mute":
+                if bool(val) != self._media.micMuted:
+                    self._media.toggleMicMute()
+            elif action == "vol_set":
+                self._media.setVolume(int(val))
+            elif action == "vol_delta":
+                self._media.adjustVolume(int(val))
+            elif action == "brightness_set":
+                self._device.setBrightness(int(val))
+            elif action == "brightness_delta":
+                self._device.setBrightness(self._device.brightnessPercent + int(val))
+            elif action == "wifi":
+                self._device.setWifi(bool(val))
+            elif action == "bt":
+                self._device.setBluetooth(bool(val))
+            elif action == "power":
+                self._device.setPowerProfile(str(val))
+            elif action == "mission":
+                self._device.activateMission(str(val))
+            elif action == "sys_action":
+                self._launcher.systemAction(str(val))
+            elif action == "launch_app":
+                self._launcher.launchApp(str(val))
+            elif action == "hud_show":
+                self.hudRequested.emit("show", int(val or 0))
+            elif action == "hud_hide":
+                self.hudRequested.emit("hide", 0)
+            elif action == "hud_tab":
+                self.hudRequested.emit("tab", int(val or 0))
+            elif action == "speak_status":
+                if val == "battery":
+                    bp = self._sys_mon.batteryPercent
+                    reply = f"Batería al {int(bp)} por ciento{' conectada a corriente' if self._sys_mon.batteryPlugged else ''}." if bp >= 0 else "Equipo conectado a corriente."
+                elif val == "system":
+                    reply = (
+                        f"CPU al {int(self._sys_mon.cpuPercent)} por ciento, "
+                        f"memoria al {int(self._sys_mon.ramPercent)} por ciento y "
+                        f"disco al {int(self._sys_mon.diskPercent)} por ciento."
+                    )
+                elif val == "time":
+                    reply = f"Son las {time.strftime('%H:%M')}."
+                elif val == "identity":
+                    reply = f"Soy {self.pronunciation}, tu asistente de voz en AGY Bridge HUD."
+            self._dlog("OK", f"Acción local: {action} -> {reply}")
+            self._respond(reply, chime="done")
+            self.notice.emit("ok", f"{self.assistantName}: {reply}")
+            return
+
+        # Complex / research command -> dispatch directly to AGY!
+        persona = str(self._config.get("personaPrompt", "")).format(name=self.assistantName, pron=self.pronunciation)
+        full_prompt = f"[{self.assistantName} voz] {persona}\n\nOrden por voz: {text}"
+        self._respond(f"Enviando a AGY: {text}", chime="done")
+        self.hudRequested.emit("tab", 1)
+        self._agy.sendPrompt(full_prompt)
+
+    def status_dict(self) -> dict:
+        return {
+            "enabled": self.enabled,
+            "running": self.running,
+            "state": self._state,
+            "detail": self._status_detail,
+            "assistantName": self.assistantName,
+            "pronunciation": self.pronunciation,
+            "modelReady": self.modelReady,
+            "chimeEnabled": self.chimeEnabled,
+            "speakReplies": self.speakReplies,
+            "vadThreshold": self.vadThreshold,
+            "lastHeard": self._last_heard,
+            "lastReply": self._last_reply,
+        }

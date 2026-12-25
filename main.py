@@ -31,6 +31,7 @@ from backend.debug_bus import DebugBus
 from backend.device_control import DeviceControl
 from backend.media_controller import MediaController
 from backend.system_monitor import SystemMonitor
+from backend.voice_assistant import VoiceAssistant
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -43,6 +44,7 @@ _TAB_MAP = {
     "2": 2, "mcp": 2, "plugins": 2, "remoto": 2, "conv": 2,
     "3": 3, "sistema": 3, "system": 3,
     "4": 4, "debug": 4, "logs": 4,
+    "5": 5, "voz": 5, "voice": 5, "xisqua": 5,
 }
 
 
@@ -63,6 +65,7 @@ class BridgeHost(QObject):
         agy_bridge: AgyBridge,
         app_launcher: AppLauncher,
         device_ctrl: DeviceControl,
+        voice_ctrl: VoiceAssistant,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -75,6 +78,7 @@ class BridgeHost(QObject):
         self._agy = agy_bridge
         self._launcher = app_launcher
         self._device = device_ctrl
+        self._voice = voice_ctrl
         self._window = None
         self._auto_reload = False
         self._recent_qml_errors: list[str] = []
@@ -118,6 +122,7 @@ class BridgeHost(QObject):
     @pyqtSlot()
     def requestQuit(self) -> None:
         self._debug.log("INFO", "SHUTDOWN", "Cerrando AGY Bridge HUD limpiamente")
+        self._voice.shutdown()
         self._agy.shutdown()
         qInstallMessageHandler(None)
         if self._window is not None:
@@ -264,6 +269,7 @@ class BridgeHost(QObject):
                 "mic": self._media.micPercent,
                 "micMuted": self._media.micMuted,
             },
+            "voice": self._voice.status_dict(),
             "agy": {
                 "version": self._agy.agyVersion,
                 "usagePercent": self._agy.usagePercent,
@@ -312,6 +318,7 @@ class BridgeHost(QObject):
             "agyVersionKnown": self._agy.agyVersion not in ("", "--"),
             "mcpLoaded": len(self._agy.mcpServers) > 0,
             "pluginsLoaded": len(self._agy.plugins) > 0,
+            "voiceModelReady": self._voice.modelReady,
             "zeroQmlErrors": self._debug.qmlErrorCount == 0,
         }
         all_ok = all(checks.values())
@@ -386,6 +393,15 @@ def main() -> int:
         sys_mon,
         debug_bus,
     )
+    voice_ctrl = VoiceAssistant(
+        ROOT_DIR / "config" / "voice.json",
+        agy_bridge,
+        media_ctrl,
+        device_ctrl,
+        app_launcher,
+        sys_mon,
+        debug_bus,
+    )
 
     sys_mon.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "SYS", msg))
     media_ctrl.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "MEDIA", msg))
@@ -394,8 +410,22 @@ def main() -> int:
 
     engine = QQmlApplicationEngine()
     qml_path = ROOT_DIR / "qml" / "Main.qml"
-    host = BridgeHost(app, engine, qml_path, debug_bus, sys_mon, media_ctrl, agy_bridge, app_launcher, device_ctrl)
+    host = BridgeHost(app, engine, qml_path, debug_bus, sys_mon, media_ctrl, agy_bridge, app_launcher, device_ctrl, voice_ctrl)
     host_ref["host"] = host
+
+    def _on_voice_hud_request(action: str, tab_idx: int) -> None:
+        win = host.window
+        if win is None:
+            return
+        if action == "hide":
+            win.hide()
+        else:
+            win.show()
+            win.raise_()
+            win.requestActivate()
+            win.setProperty("currentTab", tab_idx)
+
+    voice_ctrl.hudRequested.connect(_on_voice_hud_request)
 
     ctx = engine.rootContext()
     ctx.setContextProperty("sysMon", sys_mon)
@@ -403,6 +433,7 @@ def main() -> int:
     ctx.setContextProperty("agyBridge", agy_bridge)
     ctx.setContextProperty("appLauncher", app_launcher)
     ctx.setContextProperty("deviceCtrl", device_ctrl)
+    ctx.setContextProperty("voiceCtrl", voice_ctrl)
     ctx.setContextProperty("debugBus", debug_bus)
     ctx.setContextProperty("bridgeHost", host)
 
@@ -612,6 +643,29 @@ def main() -> int:
             else:
                 return {"ok": False, "error": f"Acción device inválida: {action}"}
             return {"ok": True}
+        if cmd == "voice":
+            action = str(payload.get("action", "status")).lower()
+            if action == "status":
+                return {"ok": True, **voice_ctrl.status_dict()}
+            if action == "on":
+                voice_ctrl.setEnabled(True)
+                return {"ok": True, "enabled": True}
+            if action == "off":
+                voice_ctrl.setEnabled(False)
+                return {"ok": True, "enabled": False}
+            if action == "trigger":
+                voice_ctrl.triggerNow()
+                return {"ok": True, "triggered": True}
+            if action == "chime":
+                voice_ctrl.testChime()
+                return {"ok": True}
+            if action == "say":
+                text = str(payload.get("text", "")).strip()
+                if not text:
+                    return {"ok": False, "error": "Texto vacío"}
+                voice_ctrl.simulateCommand(text)
+                return {"ok": True, "text": text, "lastReply": voice_ctrl.lastReply}
+            return {"ok": False, "error": f"Acción voice inválida: {action}"}
 
         return {"ok": False, "error": f"Comando desconocido: {cmd}"}
 

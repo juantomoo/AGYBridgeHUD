@@ -76,7 +76,7 @@ def main(argv: list[str]) -> int:
             "Uso: ctl.py <comando> [args]\n"
             "  ping | status | selftest\n"
             "  show | hide | toggle | pin <on|off> | quit\n"
-            "  tab <0-4|puente|consola|mcp|sistema|debug>\n"
+            "  tab <0-5|puente|consola|mcp|sistema|debug|voz>\n"
             "  reload                          Recarga QML segura en vivo\n"
             "  snapshot [ruta.png]             Captura real de la ventana en PNG\n"
             "  logs [--limit N] [--level LVL] [--follow]\n"
@@ -89,7 +89,8 @@ def main(argv: list[str]) -> int:
             "  agy-plugins | agy-plugin-toggle <name> <on|off> | agy-convs | agy-compact\n"
             "  mcp [list | toggle <name> <on|off>]\n"
             "  media <play|pause|next|prev|stop|cycle|mute|mic-mute|vol N|mic N>\n"
-            "  device <wifi on|off | bt on|off | brightness N | power PROFILE | mission ID | refresh>"
+            "  device <wifi on|off | bt on|off | brightness N | power PROFILE | mission ID | refresh>\n"
+            "  voice <status|on|off|trigger|chime|say TEXTO...>"
         )
         return 0
 
@@ -166,6 +167,13 @@ def main(argv: list[str]) -> int:
         payload = {"cmd": "device", "action": args[0]}
         if len(args) >= 2:
             payload["value"] = args[1]
+        return _print(send_cmd(payload, timeout_ms=8000))
+
+    if cmd == "voice":
+        action = args[0] if args else "status"
+        payload = {"cmd": "voice", "action": action}
+        if action == "say" and len(args) >= 2:
+            payload["text"] = " ".join(args[1:])
         return _print(send_cmd(payload, timeout_ms=8000))
 
     print(f"Comando inválido o argumentos incompletos: {' '.join(argv[1:])}", file=sys.stderr)

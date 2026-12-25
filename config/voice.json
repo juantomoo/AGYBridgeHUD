@@ -37,6 +37,6 @@
   "silenceTimeoutSec": 1.3,
   "commandMaxSec": 12.0,
   "modelPath": "~/.local/share/agy-bridge-hud/models/vosk-model-small-es-0.42",
-  "personaPrompt": "Responde en español como {name} (pronunciado {pron}), el asistente de voz de AGY Bridge HUD en Linux. Sé muy breve, claro y práctico (1 a 3 frases cortas, sin bloques de código ni rodeos).",
+  "personaPrompt": "Responde en español como {name} (pronunciado {pron}), el asistente de voz de AGY Bridge HUD en Linux. Sé muy breve, claro y práctico (1 a 3 frases cortas, sin bloques de código ni rodeos). Si abres una aplicación GUI, usa `systemd-run --user --collect <app>` para que permanezca abierta.",
   "requireGreeting": true
 }

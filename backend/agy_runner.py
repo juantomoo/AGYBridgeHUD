@@ -90,6 +90,7 @@ class AgyRunner(QObject):
         self._saw_auto_deny: bool = False
         self._deny_kind: str = "command"
         self._quota_in_turn: bool = False
+        self._skipping_unsandboxed_warn: bool = False
         self._last_conversation_id: str = ""
 
         self._pending_critical_prompt: str = ""
@@ -404,7 +405,14 @@ class AgyRunner(QObject):
             args.extend(["--add-dir", self._active_workspace])
 
         effective_prompt = text
-        if self._permission_mode == "safe":
+        if self._permission_mode == "auto":
+            env_hint = (
+                "[HUD Linux KDE Wayland — Para abrir aplicaciones GUI y que permanezcan abiertas al terminar tu turno, "
+                "usa SIEMPRE `systemd-run --user --collect <binario>` (nunca `nohup ... &` dentro de tu shell). "
+                "Si prefieres, también puedes usar `ctl.py` del HUD.]\n\n"
+            )
+            effective_prompt = env_hint + text
+        elif self._permission_mode == "safe":
             env_hint = (
                 "[HUD headless PERMISOS:SEGURO — Prefiere find_by_name, read_file y grep_search; "
                 "usa solo comandos simples sin &&, ;, |, redirecciones ni bucles for; "
@@ -423,6 +431,7 @@ class AgyRunner(QObject):
         self._saw_auto_deny = False
         self._deny_kind = "command"
         self._quota_in_turn = False
+        self._skipping_unsandboxed_warn = False
         self._busy = True
 
         perm_tag = {"auto": " · ADMIN", "sandbox": " · SANDBOX", "safe": " · SEGURO"}[self._permission_mode]
@@ -615,6 +624,16 @@ class AgyRunner(QObject):
     def _on_proc_stderr(self) -> None:
         raw = bytes(self._proc.readAllStandardError()).decode("utf-8", errors="replace").strip()
         if not raw:
+            return
+        # Collapse multi-line deprecated "unsandboxed" permission warnings so they never spam the console.
+        if 'invalid "unsandboxed" permission rules' in raw.lower():
+            self._skipping_unsandboxed_warn = True
+            self.append_output("[STDERR] (aviso de reglas 'unsandboxed' obsoletas en ~/.gemini/config/config.json omitido)\n")
+            dlog(self._debug, "WARN", "AGY-ERR", "Reglas 'unsandboxed' obsoletas en ~/.gemini/config/config.json (omitidas)")
+            return
+        if self._skipping_unsandboxed_warn:
+            if "replace \"unsandboxed\" with \"command\"" in raw.lower() or "use /permissions" in raw.lower():
+                self._skipping_unsandboxed_warn = False
             return
         low = raw.lower()
         if "auto-denied" in low:

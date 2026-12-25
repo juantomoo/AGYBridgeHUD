@@ -667,6 +667,15 @@ def main() -> int:
                 voice_ctrl.simulateCommand(text)
                 return {"ok": True, "text": text, "lastReply": voice_ctrl.lastReply}
             return {"ok": False, "error": f"Acción voice inválida: {action}"}
+        if cmd == "app":
+            action = str(payload.get("action", "launch")).lower()
+            target = str(payload.get("target", "")).strip()
+            if action == "list":
+                return {"ok": True, "apps": [a["id"] for a in app_launcher.apps]}
+            if action == "launch" and target:
+                ok = app_launcher.launchBinaryOrApp(target)
+                return {"ok": ok, "target": target}
+            return {"ok": False, "error": f"Acción app inválida: {action}"}
 
         return {"ok": False, "error": f"Comando desconocido: {cmd}"}
 

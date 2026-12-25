@@ -70,8 +70,9 @@ class AppLauncher(QObject):
             self.notice.emit("warn", f"{target['name']} no está disponible en este equipo")
             return
         try:
+            spawn_cmd = ["systemd-run", "--user", "--collect", "--quiet", "--", *cmd] if shutil.which("systemd-run") else cmd
             subprocess.Popen(
-                cmd,
+                spawn_cmd,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
@@ -79,6 +80,33 @@ class AppLauncher(QObject):
             self.notice.emit("ok", f"Lanzando {target['name']}")
         except Exception as exc:
             self.notice.emit("error", f"Error abriendo {target['name']}: {exc}")
+
+    @pyqtSlot(str, result=bool)
+    def launchBinaryOrApp(self, target: str) -> bool:
+        """Launches a configured app ID or system GUI binary detached via systemd-run."""
+        name = (target or "").strip()
+        if not name:
+            return False
+        if any(a["id"] == name for a in self._apps):
+            self.launchApp(name)
+            return True
+        resolved = name if (os.path.isfile(name) and os.access(name, os.X_OK)) else shutil.which(name)
+        if not resolved:
+            self.notice.emit("warn", f"Aplicación no encontrada: {name}")
+            return False
+        try:
+            spawn_cmd = ["systemd-run", "--user", "--collect", "--quiet", "--", resolved] if shutil.which("systemd-run") else [resolved]
+            subprocess.Popen(
+                spawn_cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            self.notice.emit("ok", f"Lanzando {Path(resolved).name}")
+            return True
+        except Exception as exc:
+            self.notice.emit("error", f"Error abriendo {name}: {exc}")
+            return False
 
     @pyqtSlot(str)
     def systemAction(self, action_id: str) -> None:

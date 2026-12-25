@@ -90,7 +90,8 @@ def main(argv: list[str]) -> int:
             "  mcp [list | toggle <name> <on|off>]\n"
             "  media <play|pause|next|prev|stop|cycle|mute|mic-mute|vol N|mic N>\n"
             "  device <wifi on|off | bt on|off | brightness N | power PROFILE | mission ID | refresh>\n"
-            "  voice <status|on|off|trigger|chime|say TEXTO...>"
+            "  voice <status|on|off|trigger|chime|say TEXTO...>\n"
+            "  app <list|launch ID_O_BINARIO>"
         )
         return 0
 
@@ -175,6 +176,13 @@ def main(argv: list[str]) -> int:
         if action == "say" and len(args) >= 2:
             payload["text"] = " ".join(args[1:])
         return _print(send_cmd(payload, timeout_ms=8000))
+
+    if cmd == "app":
+        action = args[0] if args else "list"
+        payload = {"cmd": "app", "action": action}
+        if len(args) >= 2:
+            payload["target"] = args[1]
+        return _print(send_cmd(payload, timeout_ms=5000))
 
     print(f"Comando inválido o argumentos incompletos: {' '.join(argv[1:])}", file=sys.stderr)
     return 2

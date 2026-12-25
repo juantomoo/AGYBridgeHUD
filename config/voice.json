@@ -31,7 +31,7 @@
   ],
   "chimeEnabled": true,
   "speakReplies": true,
-  "speakVoice": "es-419+f3",
+  "speakVoice": "piper:es_MX-laura-high",
   "speakRate": 158,
   "speakPitch": 56,
   "vadThreshold": 260,

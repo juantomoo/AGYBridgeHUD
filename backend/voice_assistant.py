@@ -11,7 +11,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
 from backend.voice_router import route_command
-from backend.voice_sounds import ensure_sounds, play_sound, speak_text
+from backend.voice_sounds import DEFAULT_TTS_VOICE, PIPER_VOICES, ensure_sounds, is_piper_model_ready, play_sound, speak_text
 
 
 class VoiceAssistant(QObject):
@@ -22,6 +22,7 @@ class VoiceAssistant(QObject):
     activityChanged = pyqtSignal()
     hudRequested = pyqtSignal(str, int)  # ('show'|'hide'|'tab', tab_idx)
     _resumeRequested = pyqtSignal()
+    _noticeRequested = pyqtSignal(str, str)
     notice = pyqtSignal(str, str)
 
     def __init__(
@@ -58,6 +59,7 @@ class VoiceAssistant(QObject):
         self._worker.readyReadStandardError.connect(self._on_stderr)
         self._worker.finished.connect(self._on_finished)
         self._resumeRequested.connect(self._schedule_resume)
+        self._noticeRequested.connect(self._emit_notice)
 
         ensure_sounds()
         if self._config.get("enabled", False):
@@ -80,7 +82,7 @@ class VoiceAssistant(QObject):
             "greetingWords": ["hola", "ola", "oye", "ey", "hey", "ok"],
             "chimeEnabled": True,
             "speakReplies": True,
-            "speakVoice": "es-419+f3",
+            "speakVoice": DEFAULT_TTS_VOICE,
             "speakRate": 158,
             "speakPitch": 56,
             "vadThreshold": 260,
@@ -150,7 +152,8 @@ class VoiceAssistant(QObject):
 
     @pyqtProperty(str, notify=configChanged)
     def speakVoice(self) -> str:
-        return str(self._config.get("speakVoice", "es-419+f3"))
+        val = str(self._config.get("speakVoice", DEFAULT_TTS_VOICE))
+        return val if val in PIPER_VOICES else DEFAULT_TTS_VOICE
 
     @pyqtProperty(int, notify=configChanged)
     def speakPitch(self) -> int:
@@ -159,12 +162,8 @@ class VoiceAssistant(QObject):
     @pyqtProperty("QVariantList", constant=True)
     def availableVoices(self) -> list[dict]:
         return [
-            {"id": "es-419+f3", "label": "Fem 3 (Lat)"},
-            {"id": "es-419+f4", "label": "Fem 4 (Suave)"},
-            {"id": "es-419+f2", "label": "Fem 2 (Clara)"},
-            {"id": "es-419+f1", "label": "Fem 1 (Aguda)"},
-            {"id": "es-419+f5", "label": "Fem 5 (Grave)"},
-            {"id": "es+f3", "label": "Fem ES"},
+            {"id": vid, "label": meta["label"]}
+            for vid, meta in PIPER_VOICES.items()
         ]
 
     @pyqtProperty(bool, notify=configChanged)
@@ -421,6 +420,17 @@ class VoiceAssistant(QObject):
             self.stateChanged.emit()
 
     # ---------- Command execution ----------
+    @pyqtSlot(str, str)
+    def _emit_notice(self, level: str, msg: str) -> None:
+        self._dlog("INFO" if level != "error" else "ERROR", msg)
+        self.notice.emit(level, msg)
+
+    def _on_speech_status(self, level: str, msg: str) -> None:
+        try:
+            self._noticeRequested.emit(level, msg)
+        except RuntimeError:
+            pass
+
     @pyqtSlot()
     def _schedule_resume(self) -> None:
         QTimer.singleShot(250, lambda: self._send_worker({"cmd": "resume"}))
@@ -440,12 +450,16 @@ class VoiceAssistant(QObject):
         if should_speak and text:
             if self.running:
                 self._send_worker({"cmd": "pause"})
+            voice_id = self.speakVoice
+            if voice_id in PIPER_VOICES and not is_piper_model_ready(voice_id):
+                self._emit_notice("info", f"Descargando voz {PIPER_VOICES[voice_id]['label']}...")
             speak_text(
                 text,
-                voice=str(self._config.get("speakVoice", "es-419+f3")),
+                voice=voice_id,
                 rate=int(self._config.get("speakRate", 158)),
                 pitch=int(self._config.get("speakPitch", 56)),
                 on_done=self._on_speech_done,
+                on_status=self._on_speech_status,
             )
 
     def _handle_command(self, text: str) -> None:

@@ -2,17 +2,49 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
+import os
 import shutil
 import struct
 import subprocess
 import threading
+import urllib.request
 import wave
 from pathlib import Path
 
 
 SOUNDS_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "sounds"
+TTS_MODELS_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "tts_models"
+TTS_CACHE_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "tts_cache"
+DEFAULT_TTS_VOICE = "piper:es_MX-laura-high"
 SAMPLE_RATE = 22050
+
+PIPER_VOICES: dict[str, dict[str, str]] = {
+    "piper:es_MX-laura-high": {
+        "label": "Laura (MX)",
+        "file": "es_MX-laura-high",
+        "onnx_url": "https://huggingface.co/HirCoir/Piper-TTS-Laura/resolve/main/es_MX-laura-high.onnx",
+        "json_url": "https://huggingface.co/HirCoir/Piper-TTS-Laura/resolve/main/es_MX-laura-high.onnx.json",
+    },
+    "piper:es_MX-claude-high": {
+        "label": "Claude (MX)",
+        "file": "es_MX-claude-high",
+        "onnx_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx",
+        "json_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json",
+    },
+    "piper:es_AR-daniela-high": {
+        "label": "Daniela (AR)",
+        "file": "es_AR-daniela-high",
+        "onnx_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/es_AR-daniela-high.onnx",
+        "json_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/es_AR-daniela-high.onnx.json",
+    },
+}
+
+_speak_lock = threading.Lock()
+_speak_gen = 0
+_active_proc: subprocess.Popen | None = None
+_download_lock = threading.Lock()
 
 
 def _synth_chime(path: Path, notes: list[tuple[float, float, float]], gain: float = 0.24) -> None:
@@ -97,33 +129,179 @@ def play_sound(kind: str, blocking: bool = False) -> None:
         threading.Thread(target=_run, daemon=True).start()
 
 
-def speak_text(text: str, voice: str = "es-419+f3", rate: int = 158, pitch: int = 56, on_done=None) -> None:
-    """Speaks concise text asynchronously via espeak-ng (optional zero-RAM TTS)."""
-    clean = (text or "").strip()
-    if not clean or not shutil.which("espeak-ng"):
+def is_piper_model_ready(voice_id: str) -> bool:
+    meta = PIPER_VOICES.get(voice_id)
+    if not meta:
+        return False
+    base = TTS_MODELS_DIR / meta["file"]
+    return base.with_suffix(".onnx").is_file() and base.with_suffix(".onnx.json").is_file()
+
+
+def _download_file(url: str, dest: Path) -> None:
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "AGYBridgeHUD/3.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as fh:
+        shutil.copyfileobj(resp, fh)
+    os.replace(tmp, dest)
+
+
+def ensure_piper_model(voice_id: str, on_status=None) -> Path | None:
+    meta = PIPER_VOICES.get(voice_id)
+    if not meta:
+        return None
+    onnx_path = TTS_MODELS_DIR / f"{meta['file']}.onnx"
+    json_path = TTS_MODELS_DIR / f"{meta['file']}.onnx.json"
+    if onnx_path.is_file() and json_path.is_file():
+        return onnx_path
+    with _download_lock:
+        if onnx_path.is_file() and json_path.is_file():
+            return onnx_path
+        TTS_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            _download_file(meta["json_url"], json_path)
+            _download_file(meta["onnx_url"], onnx_path)
+            if on_status:
+                on_status("ok", f"Voz {meta['label']} lista (offline)")
+            return onnx_path
+        except Exception as exc:
+            for p in (onnx_path.with_suffix(".onnx.part"), json_path.with_suffix(".json.part")):
+                if p.exists():
+                    p.unlink(missing_ok=True)
+            if on_status:
+                on_status("error", f"No se pudo descargar {meta['label']}: {exc}")
+            return None
+
+
+def _prune_tts_cache(max_files: int = 80) -> None:
+    try:
+        files = sorted(TTS_CACHE_DIR.glob("*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for stale in files[max_files:]:
+            stale.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _resolve_piper_model(voice_id: str, on_status=None) -> Path | None:
+    target = voice_id if voice_id in PIPER_VOICES else DEFAULT_TTS_VOICE
+    path = ensure_piper_model(target, on_status=on_status)
+    if path is not None:
+        return path
+    for fallback_id in PIPER_VOICES:
+        if fallback_id != target and is_piper_model_ready(fallback_id):
+            return TTS_MODELS_DIR / f"{PIPER_VOICES[fallback_id]['file']}.onnx"
+    return None
+
+
+def _synthesize_piper_wav(text: str, model_path: Path, length_scale: float = 1.0) -> Path | None:
+    TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(f"{model_path.name}|{length_scale:.2f}|{text}".encode("utf-8")).hexdigest()[:20]
+    cached = TTS_CACHE_DIR / f"{key}.wav"
+    if cached.is_file() and cached.stat().st_size > 256:
+        try:
+            os.utime(cached, None)
+        except OSError:
+            pass
+        return cached
+
+    try:
+        from piper_tts import PiperVoice, SynthesisConfig
+
+        voice = PiperVoice.load(str(model_path))
+        tmp = cached.with_suffix(".tmp")
+        with wave.open(str(tmp), "wb") as wf:
+            voice.synthesize_wav(
+                text,
+                wf,
+                syn_config=SynthesisConfig(length_scale=length_scale, volume=0.88),
+            )
+        os.replace(tmp, cached)
+        _prune_tts_cache()
+        return cached
+    except Exception:
+        tmp = cached.with_suffix(".tmp")
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+        return None
+
+
+def _run_managed_proc(cmd: list[str], gen: int, timeout: float = 25.0) -> None:
+    global _active_proc
+    with _speak_lock:
+        if gen != _speak_gen:
+            return
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _active_proc = proc
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=2.0)
+    finally:
+        with _speak_lock:
+            if _active_proc is proc:
+                _active_proc = None
+
+
+def speak_text(
+    text: str,
+    voice: str = DEFAULT_TTS_VOICE,
+    rate: int = 158,
+    pitch: int = 56,
+    on_done=None,
+    on_status=None,
+) -> None:
+    """Speaks concise text asynchronously via Piper neural TTS (0% idle RAM/CPU), falling back to espeak-ng."""
+    global _speak_gen, _active_proc
+    clean = (text or "").strip()[:360]
+    if not clean:
         if on_done:
             on_done()
         return
 
+    with _speak_lock:
+        _speak_gen += 1
+        my_gen = _speak_gen
+        prev = _active_proc
+        _active_proc = None
+    if prev is not None and prev.poll() is None:
+        try:
+            prev.terminate()
+        except OSError:
+            pass
+
     def _run() -> None:
         try:
-            subprocess.run(
-                [
-                    "espeak-ng",
-                    "-v", voice,
-                    "-s", str(max(110, min(260, int(rate)))),
-                    "-p", str(max(20, min(95, int(pitch)))),
-                    clean[:320],
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=20.0,
-                check=False,
-            )
+            player = _pick_player()
+            if player is not None and (voice.startswith("piper:") or any(is_piper_model_ready(v) for v in PIPER_VOICES)):
+                model_path = _resolve_piper_model(voice, on_status=on_status)
+                if my_gen != _speak_gen:
+                    return
+                if model_path is not None:
+                    length_scale = max(0.80, min(1.25, 158.0 / max(110.0, float(rate))))
+                    wav_path = _synthesize_piper_wav(clean, model_path, length_scale=length_scale)
+                    if my_gen != _speak_gen:
+                        return
+                    if wav_path is not None:
+                        _run_managed_proc([*player, str(wav_path)], my_gen, timeout=25.0)
+                        return
+
+            if shutil.which("espeak-ng") and my_gen == _speak_gen:
+                es_voice = "es-419+f3" if voice.startswith("piper:") else voice
+                _run_managed_proc(
+                    [
+                        "espeak-ng",
+                        "-v", es_voice,
+                        "-s", str(max(110, min(260, int(rate)))),
+                        "-p", str(max(20, min(95, int(pitch)))),
+                        clean,
+                    ],
+                    my_gen,
+                    timeout=20.0,
+                )
         except Exception:
             pass
         finally:
-            if on_done:
+            if on_done and my_gen == _speak_gen:
                 on_done()
 
     threading.Thread(target=_run, daemon=True).start()

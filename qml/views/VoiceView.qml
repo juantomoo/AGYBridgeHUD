@@ -68,7 +68,7 @@ ColumnLayout {
         Layout.preferredHeight: 170
         Layout.minimumHeight: 162
         title: "Asistente de Voz · " + voiceCtrl.assistantName + " (" + voiceCtrl.pronunciation + ")"
-        subtitle: voiceCtrl.modelReady ? "Vosk ES offline (~39 MB)" : "Modelo no encontrado"
+        subtitle: voiceCtrl.modelReady ? "Vosk ES + Piper neural offline" : "Modelo no encontrado"
         accent: root.stateColor()
 
         RowLayout {
@@ -290,10 +290,10 @@ ColumnLayout {
                     }
                     Text { Layout.preferredWidth: 40; text: voiceCtrl.vadThreshold; color: "#CBE4F9"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
                 }
-                Text { text: "Voz TTS"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
+                Text { text: "Voz neural"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
                 Flow {
                     Layout.fillWidth: true
-                    spacing: 5
+                    spacing: 6
                     Repeater {
                         model: voiceCtrl.availableVoices
                         delegate: ActionButton {
@@ -301,9 +301,9 @@ ColumnLayout {
                             text: modelData.label
                             accent: "#818CF8"
                             active: voiceCtrl.speakVoice === modelData.id
-                            implicitWidth: 88
-                            implicitHeight: 24
-                            fontSize: 9
+                            implicitWidth: 108
+                            implicitHeight: 26
+                            fontSize: 10
                             onClicked: {
                                 voiceCtrl.setSpeakVoice(modelData.id)
                                 voiceCtrl.testSpeech()

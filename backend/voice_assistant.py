@@ -530,10 +530,12 @@ class VoiceAssistant(QObject):
             reply = str(decision.get("reply", "Hecho."))
             if action == "agy_kill":
                 self._agy.killActiveTask()
-            elif action == "media_pause" and self._media.status == "Playing":
-                self._media.playPause()
-            elif action == "media_play" and self._media.status != "Playing":
-                self._media.playPause()
+            elif action == "media_pause":
+                ok, msg = self._media.pauseMusic()
+                reply = msg
+            elif action == "media_play":
+                ok, msg = self._media.playMusic()
+                reply = msg
             elif action == "media_next":
                 self._media.nextTrack()
             elif action == "media_prev":

@@ -2,10 +2,12 @@
   "apps": [
     {
       "id": "antigravity2",
+      "desktopId": "antigravity2",
       "name": "Antigravity 2",
       "subtitle": "Hub Orquestador",
       "category": "IA",
       "badge": "AG",
+      "icon": "antigravity2",
       "accent": "#22D3EE",
       "command": ["/usr/local/bin/antigravity2"]
     },
@@ -15,6 +17,7 @@
       "subtitle": "CLI Interactiva",
       "category": "IA",
       "badge": "CLI",
+      "icon": "utilities-terminal",
       "accent": "#38BDF8",
       "command": ["konsole", "-e", "/home/juan/.local/bin/agy"]
     },
@@ -24,96 +27,117 @@
       "subtitle": "Puerto 14096",
       "category": "IA",
       "badge": "OC",
+      "icon": "applications-internet",
       "accent": "#818CF8",
       "command": ["/usr/bin/google-chrome", "--app=http://127.0.0.1:14096/"]
     },
     {
       "id": "obsidian",
+      "desktopId": "md.obsidian.Obsidian",
       "name": "Obsidian",
       "subtitle": "Cerebro",
       "category": "SABER",
       "badge": "OB",
+      "icon": "md.obsidian.Obsidian",
       "accent": "#A78BFA",
       "command": ["/usr/bin/flatpak", "run", "--branch=stable", "--arch=x86_64", "--command=obsidian.sh", "--file-forwarding", "md.obsidian.Obsidian"]
     },
     {
       "id": "vscode",
+      "desktopId": "code",
       "name": "VS Code",
       "subtitle": "Editor Código",
       "category": "DEV",
       "badge": "VS",
+      "icon": "code",
       "accent": "#60A5FA",
       "command": ["/usr/bin/code"]
     },
     {
       "id": "konsole",
+      "desktopId": "org.kde.konsole",
       "name": "Konsole",
       "subtitle": "Shell Bash",
       "category": "SYS",
       "badge": ">_",
+      "icon": "utilities-terminal",
       "accent": "#34D399",
       "command": ["/usr/bin/konsole", "--workdir", "/home/juan/Datos/Datos Juan/ProyectosSoftware"]
     },
     {
       "id": "dolphin",
+      "desktopId": "org.kde.dolphin",
       "name": "Dolphin",
       "subtitle": "Archivos",
       "category": "SYS",
       "badge": "FS",
+      "icon": "org.kde.dolphin",
       "accent": "#FBBF24",
       "command": ["/usr/bin/dolphin", "/home/juan/Datos/Datos Juan/ProyectosSoftware"]
     },
     {
       "id": "artcraft",
+      "desktopId": "ai.storyteller.artcraft-launcher",
       "name": "ArtCraft",
       "subtitle": "Suite Creativa",
       "category": "ARTE",
       "badge": "AC",
+      "icon": "ai.storyteller.artcraft-launcher",
       "accent": "#F472B6",
       "command": ["/home/juan/Applications/artcraft-launcher-0.4.1-linux-x86_64.AppImage"]
     },
     {
       "id": "qgis",
+      "desktopId": "org.qgis.qgis",
       "name": "QGIS",
       "subtitle": "Cartografía",
       "category": "GEO",
       "badge": "QG",
+      "icon": "qgis",
       "accent": "#4ADE80",
       "command": ["/usr/bin/qgis"]
     },
     {
       "id": "chrome_eonaria",
+      "desktopId": "chrome-eonaria",
       "name": "Chrome Eonaria",
       "subtitle": "Perfil 16",
       "category": "WEB",
       "badge": "EO",
+      "icon": "google-chrome",
       "accent": "#2DD4BF",
       "command": ["/usr/bin/google-chrome", "--profile-directory=Profile 16"]
     },
     {
       "id": "firefox",
+      "desktopId": "org.mozilla.firefox",
       "name": "Firefox",
       "subtitle": "Navegador",
       "category": "WEB",
       "badge": "FF",
+      "icon": "firefox",
       "accent": "#FB923C",
       "command": ["/usr/bin/firefox"]
     },
     {
       "id": "vlc",
+      "desktopId": "vlc",
       "name": "VLC",
       "subtitle": "Multimedia",
       "category": "MEDIA",
       "badge": "VL",
+      "icon": "vlc",
       "accent": "#F59E0B",
       "command": ["/usr/bin/vlc"]
     },
     {
       "id": "libreoffice",
+      "desktopId": "libreoffice-startcenter",
       "name": "LibreOffice",
       "subtitle": "Ofimática",
       "category": "DOCS",
       "badge": "LO",
+      "icon": "libreoffice-startcenter",
       "accent": "#94A3B8",
       "command": ["/usr/bin/libreoffice"]
     }

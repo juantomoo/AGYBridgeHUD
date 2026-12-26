@@ -77,6 +77,7 @@ def main(argv: list[str]) -> int:
             "  ping | status | selftest\n"
             "  show | hide | toggle | pin <on|off> | quit\n"
             "  tab <0-5|puente|consola|mcp|sistema|debug|voz>\n"
+            "  module <0-8>                    Cambia el módulo enfocado en la vista activa\n"
             "  reload                          Recarga QML segura en vivo\n"
             "  snapshot [ruta.png]             Captura real de la ventana en PNG\n"
             "  logs [--limit N] [--level LVL] [--follow]\n"
@@ -105,7 +106,7 @@ def main(argv: list[str]) -> int:
     ):
         return _print(send_cmd({"cmd": cmd}, timeout_ms=10000 if cmd == "selftest" else 5000))
 
-    if cmd in ("tab", "pin", "agy-mode", "agy-perm", "agy-model", "agy-agent", "agy-project", "agy-resume", "agy-auto") and args:
+    if cmd in ("tab", "module", "pin", "agy-mode", "agy-perm", "agy-model", "agy-agent", "agy-project", "agy-resume", "agy-auto") and args:
         return _print(send_cmd({"cmd": cmd, "value": args[0]}))
 
     if cmd == "snapshot":

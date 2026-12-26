@@ -190,7 +190,7 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
     # Media playback
     if re.search(r"\b(pausa|pausar|deten|detener|deten la musica|para la musica|para la reproduccion|detener musica|stop)\b", norm):
         return {"kind": "local", "action": "media_pause", "reply": "Reproducción detenida."}
-    if re.search(r"\b(reproduce|reproducir|pon musica|continua|reanuda|play|sigue la musica)\b", norm):
+    if re.search(r"\b(reproduce|reproducir|pon musica|pon la musica|dale play|inicia la musica|arranca la musica|continua|reanuda|play|sigue la musica)\b", norm):
         return {"kind": "local", "action": "media_play", "reply": "Reproduciendo."}
     if re.search(r"\b(siguiente|proxima|otra cancion|salta|pasa de cancion)\b", norm):
         return {"kind": "local", "action": "media_next", "reply": "Siguiente pista."}

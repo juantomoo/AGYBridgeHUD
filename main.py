@@ -29,6 +29,7 @@ from backend.agy_bridge import AgyBridge
 from backend.app_launcher import AppLauncher
 from backend.debug_bus import DebugBus
 from backend.device_control import DeviceControl
+from backend.icon_provider import SystemIconProvider
 from backend.media_controller import MediaController
 from backend.system_monitor import SystemMonitor
 from backend.voice_assistant import VoiceAssistant
@@ -312,6 +313,7 @@ class BridgeHost(QObject):
             "qmlLoaded": self._window is not None,
             "sysMon": self._sys_mon.ramTotalGb > 0,
             "appsLoaded": len(self._launcher.apps) > 0,
+            "systemAppsLoaded": self._launcher.systemAppsCount > 0,
             "missionsLoaded": len(self._device.missions) > 0,
             "powerDevilBrightness": self._device.brightnessAvailable,
             "btAvailable": self._device.btAvailable,
@@ -371,6 +373,9 @@ def main() -> int:
 
     def qt_msg_handler(mode: QtMsgType, _ctx, message: str) -> None:
         if mode in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+            # Ignore benign SVG filter warnings from external user icon themes (e.g. GothZen SVGs).
+            if "Could not add child element to parent element" in message or "qt.svg:" in message:
+                return
             lvl = "ERROR" if mode in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg) else "QML"
             debug_bus.log(lvl, "QT", message)
             if host_ref["host"] is not None:
@@ -410,6 +415,8 @@ def main() -> int:
     app_launcher.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "APP", msg))
 
     engine = QQmlApplicationEngine()
+    icon_provider = SystemIconProvider()
+    engine.addImageProvider("sysicon", icon_provider)
     qml_path = ROOT_DIR / "qml" / "Main.qml"
     host = BridgeHost(app, engine, qml_path, debug_bus, sys_mon, media_ctrl, agy_bridge, app_launcher, device_ctrl, voice_ctrl)
     host_ref["host"] = host
@@ -492,6 +499,12 @@ def main() -> int:
                 return {"ok": False, "error": f"Tab inválida: {val}"}
             win.setProperty("currentTab", _TAB_MAP[val])
             return {"ok": True, "tab": _TAB_MAP[val]}
+        if cmd == "module" and win:
+            idx, err = _parse_int(payload.get("value", 0), 0, 8, "module")
+            if err:
+                return {"ok": False, "error": err}
+            win.setProperty("activeModule", idx)
+            return {"ok": True, "module": idx}
         if cmd == "reload":
             return host.reloadQml()
         if cmd == "snapshot":
@@ -671,7 +684,9 @@ def main() -> int:
             action = str(payload.get("action", "launch")).lower()
             target = str(payload.get("target", "")).strip()
             if action == "list":
-                return {"ok": True, "apps": [a["id"] for a in app_launcher.apps]}
+                return {"ok": True, "apps": [a["id"] for a in app_launcher.apps], "systemCount": app_launcher.systemAppsCount}
+            if action == "syslist":
+                return {"ok": True, "count": app_launcher.systemAppsCount, "categories": app_launcher.systemCategories}
             if action == "launch" and target:
                 ok = app_launcher.launchBinaryOrApp(target)
                 return {"ok": ok, "target": target}

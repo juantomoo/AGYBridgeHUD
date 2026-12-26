@@ -8,8 +8,8 @@ import "views"
 
 Window {
     id: win
-    width: 1280
-    height: 780
+    width: 1320
+    height: 800
     minimumWidth: 1080
     minimumHeight: 650
     visible: true
@@ -18,19 +18,25 @@ Window {
     flags: Qt.Window | Qt.FramelessWindowHint | (agyBridge.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0)
 
     property int currentTab: 0
+    property int activeModule: 0
+
     onVisibleChanged: bridgeHost.setWindowActivity(win.visible, win.currentTab)
-    onCurrentTabChanged: bridgeHost.setWindowActivity(win.visible, win.currentTab)
+    onCurrentTabChanged: {
+        activeModule = 0
+        bridgeHost.setWindowActivity(win.visible, win.currentTab)
+    }
+
     property string toastText: ""
     property string toastLevel: "ok"
     property bool toastVisible: false
 
     readonly property var tabMeta: [
-        { code: "CR-01", tag: "PUENTE",  sub: "CORE BRIDGE" },
-        { code: "CO-02", tag: "CONSOLA", sub: "AGY STREAM" },
-        { code: "MC-03", tag: "MCP",     sub: "NODES & PLUG" },
-        { code: "SY-04", tag: "SISTEMA", sub: "HW TELEMETRY" },
-        { code: "DB-05", tag: "DEBUG",   sub: "DIAGNOSTICS" },
-        { code: "VZ-06", tag: "VOZ",     sub: "AUDIO LINK" }
+        { code: "CR-01", tag: "PUENTE",  sub: "CORE BRIDGE",  icon: "ai",       file: "views/BridgeView.qml" },
+        { code: "CO-02", tag: "CONSOLA", sub: "AGY STREAM",   icon: "terminal", file: "views/AgyConsoleView.qml" },
+        { code: "MC-03", tag: "MCP",     sub: "NODES & PLUG", icon: "mcp",      file: "views/McpControlView.qml" },
+        { code: "SY-04", tag: "SISTEMA", sub: "HW TELEMETRY", icon: "cpu",      file: "views/SystemView.qml" },
+        { code: "DB-05", tag: "DEBUG",   sub: "DIAGNOSTICS",  icon: "pulse",    file: "views/DebugView.qml" },
+        { code: "VZ-06", tag: "VOZ",     sub: "AUDIO LINK",   icon: "voice",    file: "views/VoiceView.qml" }
     ]
 
     function showToast(level, msg) {
@@ -100,7 +106,6 @@ Window {
     Shortcut { sequence: "Ctrl+5"; onActivated: win.currentTab = 4 }
     Shortcut { sequence: "Ctrl+6"; onActivated: win.currentTab = 5 }
 
-    // Outer architectural frame
     Rectangle {
         anchors.fill: parent
         color: Theme.windowBg
@@ -124,7 +129,6 @@ Window {
                     onDoubleClicked: win.toggleMax()
                 }
 
-                // Bottom hairline rail
                 Rectangle {
                     anchors.bottom: parent.bottom
                     width: parent.width
@@ -132,7 +136,6 @@ Window {
                     color: Theme.borderStrong
                 }
 
-                // Left solid inverted Silo module block
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 0
@@ -141,7 +144,7 @@ Window {
 
                     Rectangle {
                         Layout.fillHeight: true
-                        Layout.preferredWidth: 180
+                        Layout.preferredWidth: 184
                         color: Theme.text
 
                         RowLayout {
@@ -166,7 +169,7 @@ Window {
                             }
                             Item { Layout.fillWidth: true }
                             Text {
-                                text: "V4"
+                                text: "V4.1"
                                 color: Theme.jade
                                 font.family: Theme.fontMono
                                 font.pixelSize: 9
@@ -175,9 +178,8 @@ Window {
                         }
                     }
 
-                    // Status breadcrumb (cluster path style from Silo)
                     Text {
-                        text: (agyBridge.busy ? "TX ACTIVE" : (agyBridge.quotaExhausted ? "QUOTA 0%" : "NOMINAL"))
+                        text: (agyBridge.busy ? "TX" : (agyBridge.quotaExhausted ? "QUOTA 0%" : "NOMINAL"))
                               + "  ›  " + win.tabMeta[win.currentTab].code
                               + "  ›  " + win.tabMeta[win.currentTab].sub
                         color: agyBridge.busy ? Theme.warn : (agyBridge.quotaExhausted ? Theme.err : Theme.jadeGlow)
@@ -186,36 +188,29 @@ Window {
                         font.letterSpacing: 0.8
                     }
 
-                    // Connecting Silo hairline divider
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 1
                         color: Theme.hairline
-                        opacity: 0.6
+                        opacity: 0.55
                     }
 
-                    // Monochrome Silo navigation tabs (active tab = SOLID INVERTED bone-sage block)
+                    // Graphic navigation tabs with monochrome HudIcon
                     RowLayout {
                         spacing: 3
                         Repeater {
-                            model: [
-                                { idx: 0, label: "PUENTE",  key: "01" },
-                                { idx: 1, label: "CONSOLA", key: "02" },
-                                { idx: 2, label: "MCP",     key: "03" },
-                                { idx: 3, label: "SISTEMA", key: "04" },
-                                { idx: 4, label: debugBus.errorCount > 0 ? "DEBUG·" + debugBus.errorCount : "DEBUG", key: "05" },
-                                { idx: 5, label: voiceCtrl.running ? voiceCtrl.assistantName.toUpperCase() : "VOZ", key: "06" }
-                            ]
+                            model: win.tabMeta
                             delegate: Rectangle {
+                                required property int index
                                 required property var modelData
-                                readonly property bool isActive: win.currentTab === modelData.idx
-                                readonly property bool alertDot: (modelData.idx === 4 && debugBus.errorCount > 0)
-                                                                 || (modelData.idx === 1 && agyBridge.busy)
-                                                                 || (modelData.idx === 5 && voiceCtrl.state === "awake")
-                                readonly property color dotCol: modelData.idx === 4 ? Theme.err : Theme.warn
+                                readonly property bool isActive: win.currentTab === index
+                                readonly property bool alertDot: (index === 4 && debugBus.errorCount > 0)
+                                                                 || (index === 1 && agyBridge.busy)
+                                                                 || (index === 5 && voiceCtrl.state === "awake")
+                                readonly property color dotCol: index === 4 ? Theme.err : Theme.warn
 
-                                Layout.preferredHeight: 26
-                                Layout.preferredWidth: tabRow.implicitWidth + 18
+                                Layout.preferredHeight: 28
+                                Layout.preferredWidth: tabRow.implicitWidth + 16
                                 radius: 0
                                 color: isActive ? Theme.text : (tabMouse.containsMouse ? Theme.surfaceAlt : "transparent")
                                 border.width: isActive ? 0 : (tabMouse.containsMouse ? 1 : 0)
@@ -225,15 +220,18 @@ Window {
                                     id: tabRow
                                     anchors.centerIn: parent
                                     spacing: 5
-                                    Text {
-                                        text: modelData.key
-                                        color: isActive ? Theme.jade : Theme.textDim
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 8
-                                        font.weight: Font.Bold
+                                    HudIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: modelData.icon
+                                        width: 13
+                                        height: 13
+                                        color: isActive ? Theme.textInvert : (tabMouse.containsMouse ? Theme.textBright : Theme.textMuted)
                                     }
                                     Text {
-                                        text: modelData.label
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: index === 5 && voiceCtrl.running
+                                              ? voiceCtrl.assistantName.toUpperCase()
+                                              : (index === 4 && debugBus.errorCount > 0 ? "DBG·" + debugBus.errorCount : modelData.tag)
                                         color: isActive ? Theme.textInvert : (tabMouse.containsMouse ? Theme.textBright : Theme.textMuted)
                                         font.family: Theme.fontDisplay
                                         font.pixelSize: 10
@@ -241,7 +239,7 @@ Window {
                                         font.letterSpacing: 1.0
                                     }
                                     Rectangle {
-                                        visible: alertDot || (modelData.idx === 5 && voiceCtrl.running)
+                                        visible: alertDot || (index === 5 && voiceCtrl.running)
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 5
                                         height: 5
@@ -255,7 +253,7 @@ Window {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.currentTab = modelData.idx
+                                    onClicked: win.currentTab = index
                                 }
                             }
                         }
@@ -263,7 +261,6 @@ Window {
 
                     Rectangle { width: 1; height: 18; color: Theme.borderStrong }
 
-                    // Minimal clock stack
                     RowLayout {
                         spacing: 6
                         Text {
@@ -281,56 +278,59 @@ Window {
                         }
                     }
 
-                    // Window controls
+                    // Icon-only window controls
                     RowLayout {
                         spacing: 3
                         ActionButton {
-                            text: agyBridge.alwaysOnTop ? "PIN" : "pin"
+                            iconName: "pin"
+                            iconOnly: true
+                            iconSize: 13
                             accent: agyBridge.alwaysOnTop ? Theme.warn : Theme.textDim
                             active: agyBridge.alwaysOnTop
                             invertedActive: agyBridge.alwaysOnTop
-                            implicitWidth: 34
+                            implicitWidth: 26
                             implicitHeight: 24
-                            fontSize: 9
                             onClicked: agyBridge.setAlwaysOnTop(!agyBridge.alwaysOnTop)
                         }
                         ActionButton {
-                            text: "—"
+                            iconName: "min"
+                            iconOnly: true
+                            iconSize: 12
                             implicitWidth: 26
                             implicitHeight: 24
-                            fontSize: 10
                             onClicked: win.showMinimized()
                         }
                         ActionButton {
-                            text: "□"
+                            iconName: "win-max"
+                            iconOnly: true
+                            iconSize: 12
                             implicitWidth: 26
                             implicitHeight: 24
-                            fontSize: 10
                             onClicked: win.toggleMax()
                         }
                         ActionButton {
-                            text: "✕"
+                            iconName: "close"
+                            iconOnly: true
+                            iconSize: 12
                             danger: true
                             implicitWidth: 26
                             implicitHeight: 24
-                            fontSize: 10
                             onClicked: bridgeHost.requestQuit()
                         }
                     }
                 }
             }
 
-            // ---------- Body: 3BP Left Technical Index Rail + Main Viewport ----------
+            // ---------- Body: 3BP Left Index Rail + Lazy Active View ----------
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
 
-                // 3BP BASEMENT LAB Left Index Rail
                 Rectangle {
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 180
-                    Layout.minimumWidth: 174
+                    Layout.preferredWidth: 184
+                    Layout.minimumWidth: 178
                     color: Theme.deepBg
 
                     Rectangle {
@@ -348,14 +348,13 @@ Window {
                         anchors.bottomMargin: 10
                         spacing: 12
 
-                        // Big section code (e.g., CR-01)
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text {
-                                    text: "SECTOR // " + (win.currentTab + 1)
+                                    text: "SECTOR // 0" + (win.currentTab + 1)
                                     color: Theme.textDim
                                     font.family: Theme.fontMono
                                     font.pixelSize: 8
@@ -369,7 +368,7 @@ Window {
                                 text: win.tabMeta[win.currentTab].code
                                 color: Theme.textBright
                                 font.family: Theme.fontMono
-                                font.pixelSize: 28
+                                font.pixelSize: 30
                                 font.weight: Font.Medium
                                 font.letterSpacing: 1.5
                             }
@@ -388,29 +387,28 @@ Window {
                             }
                         }
 
-                        // 01..05 Subsystem Index Table (from 3bp_sect5_01.jpg left column)
+                        // Compact graphic subsystem index
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 6
+                            spacing: 7
 
                             Repeater {
                                 model: [
-                                    { idx: "01", name: "SYSTEM",  status: deviceCtrl.alerts.length > 0 ? "ALERT" : "ACTIVE",  col: deviceCtrl.alerts.length > 0 ? Theme.warn : Theme.jadeGlow, detail: sysMon.hostname },
-                                    { idx: "02", name: "AGY CLI", status: agyBridge.quotaExhausted ? "QUOTA" : (agyBridge.busy ? "TX" : "READY"), col: agyBridge.quotaExhausted ? Theme.err : (agyBridge.busy ? Theme.warn : Theme.ok), detail: "v" + agyBridge.agyVersion },
-                                    { idx: "03", name: "MCP",     status: agyBridge.mcpEnabledCount + "/" + agyBridge.mcpServers.length, col: agyBridge.mcpEnabledCount > 0 ? Theme.jadeGlow : Theme.textDim, detail: agyBridge.pluginsEnabledCount + " plugins" },
-                                    { idx: "04", name: "VOICE",   status: voiceCtrl.state === "awake" ? "AWAKE" : (voiceCtrl.running ? "GUARD" : "OFF"), col: voiceCtrl.state === "awake" ? Theme.warn : (voiceCtrl.running ? Theme.jadeGlow : Theme.textDim), detail: voiceCtrl.assistantName },
-                                    { idx: "05", name: "NET",     status: deviceCtrl.wifiEnabled ? "UP" : "DOWN", col: deviceCtrl.wifiEnabled ? Theme.ok : Theme.textDim, detail: deviceCtrl.wifiEnabled ? deviceCtrl.wifiSsid : "sin red" }
+                                    { icon: "cpu",   name: "SYSTEM",  status: deviceCtrl.alerts.length > 0 ? "ALERT" : "OK", col: deviceCtrl.alerts.length > 0 ? Theme.warn : Theme.jadeGlow, detail: sysMon.hostname },
+                                    { icon: "ai",    name: "AGY CLI", status: agyBridge.quotaExhausted ? "0%" : (agyBridge.busy ? "TX" : "RDY"), col: agyBridge.quotaExhausted ? Theme.err : (agyBridge.busy ? Theme.warn : Theme.ok), detail: "v" + agyBridge.agyVersion },
+                                    { icon: "mcp",   name: "MCP",     status: agyBridge.mcpEnabledCount + "/" + agyBridge.mcpServers.length, col: agyBridge.mcpEnabledCount > 0 ? Theme.jadeGlow : Theme.textDim, detail: agyBridge.pluginsEnabledCount + " plugins" },
+                                    { icon: "voice", name: "VOICE",   status: voiceCtrl.state === "awake" ? "LIVE" : (voiceCtrl.running ? "ON" : "OFF"), col: voiceCtrl.state === "awake" ? Theme.warn : (voiceCtrl.running ? Theme.jadeGlow : Theme.textDim), detail: voiceCtrl.assistantName },
+                                    { icon: deviceCtrl.wifiEnabled ? "wifi" : "wifi-off", name: "NET", status: deviceCtrl.wifiEnabled ? "UP" : "OFF", col: deviceCtrl.wifiEnabled ? Theme.ok : Theme.textDim, detail: deviceCtrl.wifiEnabled ? deviceCtrl.wifiSsid : "sin red" }
                                 ]
                                 delegate: RowLayout {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    spacing: 6
-                                    Text {
-                                        Layout.preferredWidth: 16
-                                        text: modelData.idx
-                                        color: Theme.textDim
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 8
+                                    spacing: 7
+                                    HudIcon {
+                                        name: modelData.icon
+                                        width: 13
+                                        height: 13
+                                        color: modelData.col
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true
@@ -447,10 +445,8 @@ Window {
                             }
                         }
 
-                        // Thin divider
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
 
-                        // Hex Cluster Node Monitor (Silo + 3BP signature)
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
@@ -476,8 +472,52 @@ Window {
 
                         Item { Layout.fillHeight: true }
 
-                        // Quick vertical telemetry readouts
+                        // Quick graphic status strip for radio/audio
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            ActionButton {
+                                Layout.fillWidth: true
+                                iconName: deviceCtrl.wifiEnabled ? "wifi" : "wifi-off"
+                                iconOnly: true
+                                iconSize: 14
+                                active: deviceCtrl.wifiEnabled
+                                accent: deviceCtrl.wifiEnabled ? Theme.jadeGlow : Theme.textDim
+                                implicitHeight: 28
+                                onClicked: deviceCtrl.setWifi(!deviceCtrl.wifiEnabled)
+                            }
+                            ActionButton {
+                                Layout.fillWidth: true
+                                iconName: deviceCtrl.btEnabled ? "bt" : "bt-off"
+                                iconOnly: true
+                                iconSize: 14
+                                active: deviceCtrl.btEnabled
+                                muted: !deviceCtrl.btAvailable
+                                accent: deviceCtrl.btEnabled ? Theme.jadeSoft : Theme.textDim
+                                implicitHeight: 28
+                                onClicked: deviceCtrl.setBluetooth(!deviceCtrl.btEnabled)
+                            }
+                            ActionButton {
+                                Layout.fillWidth: true
+                                iconName: "camera"
+                                iconOnly: true
+                                iconSize: 14
+                                accent: Theme.sageMuted
+                                implicitHeight: 28
+                                onClicked: appLauncher.systemAction("screenshot")
+                            }
+                            ActionButton {
+                                Layout.fillWidth: true
+                                iconName: "lock"
+                                iconOnly: true
+                                iconSize: 14
+                                accent: Theme.warn
+                                implicitHeight: 28
+                                onClicked: appLauncher.systemAction("lock")
+                            }
+                        }
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 3
@@ -489,42 +529,36 @@ Window {
                             }
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: "LOAD"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                                Text { text: "APPS"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
                                 Item { Layout.fillWidth: true }
-                                Text { text: sysMon.loadAvg; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 8 }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Text { text: "THEME"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
-                                Item { Layout.fillWidth: true }
-                                Text { text: "GOTHZEN"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Bold }
+                                Text { text: appLauncher.favoriteCount + "★ / " + appLauncher.systemAppsCount; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Bold }
                             }
                         }
                     }
                 }
 
-                // Active View Content Area
-                StackLayout {
+                // Lazy-instantiated active view (frees inactive tab QML/Canvas RAM & CPU!)
+                Loader {
+                    id: viewLoader
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.margins: 10
-                    currentIndex: win.currentTab
-
-                    BridgeView {
-                        onOpenConsoleRequested: win.currentTab = 1
-                        onOpenMcpRequested: win.currentTab = 2
+                    source: Qt.resolvedUrl(win.tabMeta[win.currentTab].file)
+                    onLoaded: {
+                        if (item && item.hasOwnProperty("openConsoleRequested")) {
+                            item.openConsoleRequested.connect(function() { win.currentTab = 1 })
+                        }
+                        if (item && item.hasOwnProperty("openMcpRequested")) {
+                            item.openMcpRequested.connect(function() { win.currentTab = 2 })
+                        }
+                        if (item && item.hasOwnProperty("activeModule")) {
+                            item.activeModule = win.activeModule
+                        }
                     }
-                    AgyConsoleView {}
-                    McpControlView {
-                        onOpenConsoleRequested: win.currentTab = 1
-                    }
-                    SystemView {}
-                    DebugView {}
-                    VoiceView {}
                 }
             }
 
-            // ---------- 3BP BASEMENT LAB Bottom Index Strip ----------
+            // ---------- 3BP Bottom Index Strip ----------
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 30
@@ -541,49 +575,42 @@ Window {
                     anchors.fill: parent
                     anchors.leftMargin: 12
                     anchors.rightMargin: 12
-                    spacing: 22
+                    spacing: 20
 
                     RowLayout {
                         spacing: 6
-                        Text { text: "01"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 13; font.weight: Font.Medium }
-                        Column {
-                            spacing: 0
-                            Text { text: "CPU " + Math.round(sysMon.cpuPercent) + "%"; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Bold }
-                            Text { text: sysMon.cpuTemp > 0 ? Math.round(sysMon.cpuTemp) + "°C" : sysMon.cpuCount + "T"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 7 }
-                        }
+                        Text { text: "01"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
+                        HudIcon { name: "cpu"; width: 12; height: 12; color: Theme.textMuted }
+                        Text { text: Math.round(sysMon.cpuPercent) + "%"; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                        Text { text: sysMon.cpuTemp > 0 ? Math.round(sysMon.cpuTemp) + "°C" : ""; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
                     }
                     RowLayout {
                         spacing: 6
-                        Text { text: "02"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 13; font.weight: Font.Medium }
-                        Column {
-                            spacing: 0
-                            Text { text: "RAM " + sysMon.ramUsedGb.toFixed(1) + "G"; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Bold }
-                            Text { text: Math.round(sysMon.ramPercent) + "% USED"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 7 }
-                        }
+                        Text { text: "02"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
+                        Text { text: "RAM " + sysMon.ramUsedGb.toFixed(1) + "G"; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                        Text { text: Math.round(sysMon.ramPercent) + "%"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
                     }
                     RowLayout {
                         spacing: 6
-                        Text { text: "03"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 13; font.weight: Font.Medium }
-                        Column {
-                            spacing: 0
-                            Text { text: "AUDIO " + (mediaCtrl.muted ? "MUTE" : mediaCtrl.volumePercent + "%"); color: mediaCtrl.muted ? Theme.err : Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Bold }
-                            Text { text: mediaCtrl.micMuted ? "MIC OFF" : "MIC " + mediaCtrl.micPercent + "%"; color: mediaCtrl.micMuted ? Theme.warn : Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 7 }
-                        }
+                        Text { text: "03"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
+                        HudIcon { name: mediaCtrl.muted ? "vol-mute" : "vol"; width: 12; height: 12; color: mediaCtrl.muted ? Theme.err : Theme.textMuted }
+                        Text { text: mediaCtrl.muted ? "MUTE" : mediaCtrl.volumePercent + "%"; color: mediaCtrl.muted ? Theme.err : Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                        HudIcon { name: mediaCtrl.micMuted ? "mic-off" : "mic"; width: 12; height: 12; color: mediaCtrl.micMuted ? Theme.warn : Theme.textDim }
+                        Text { text: mediaCtrl.micMuted ? "OFF" : mediaCtrl.micPercent + "%"; color: mediaCtrl.micMuted ? Theme.warn : Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
                     }
                     RowLayout {
                         spacing: 6
-                        Text { text: "04"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 13; font.weight: Font.Medium }
-                        Column {
-                            spacing: 0
-                            Text { text: "PWR " + (deviceCtrl.powerProfile || "bal").toUpperCase(); color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 8; font.weight: Font.Bold }
-                            Text { text: "BRT " + deviceCtrl.brightnessPercent + "%"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 7 }
-                        }
+                        Text { text: "04"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
+                        HudIcon { name: deviceCtrl.powerProfile === "performance" ? "max" : (deviceCtrl.powerProfile === "power-saver" ? "eco" : "bal"); width: 12; height: 12; color: Theme.textMuted }
+                        Text { text: (deviceCtrl.powerProfile || "bal").toUpperCase(); color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                        HudIcon { name: "sun"; width: 12; height: 12; color: Theme.textDim }
+                        Text { text: deviceCtrl.brightnessPercent + "%"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
                     }
 
                     Item { Layout.fillWidth: true }
 
                     Text {
-                        text: "WAYLAND KDE  ·  CTRL+1–6 VISTAS  ·  ESC OCULTAR"
+                        text: "CTRL+1–6 VISTAS  ·  ESC OCULTAR"
                         color: Theme.textDim
                         font.family: Theme.fontMono
                         font.pixelSize: 8
@@ -593,7 +620,7 @@ Window {
             }
         }
 
-        // Sharp laboratory toast notification (top-right, never covers controls)
+        // Sharp laboratory toast notification
         Rectangle {
             visible: win.toastVisible
             anchors.right: parent.right
@@ -626,7 +653,6 @@ Window {
             }
         }
 
-        // Subtle Wayland resize grip
         MouseArea {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -634,6 +660,12 @@ Window {
             height: 14
             cursorShape: Qt.SizeFDiagCursor
             onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge)
+        }
+    }
+
+    onActiveModuleChanged: {
+        if (viewLoader.item && viewLoader.item.hasOwnProperty("activeModule")) {
+            viewLoader.item.activeModule = win.activeModule
         }
     }
 }

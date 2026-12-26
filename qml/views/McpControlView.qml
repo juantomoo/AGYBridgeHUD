@@ -3,266 +3,105 @@ import QtQuick.Layouts
 import "../theme"
 import "../components"
 
-RowLayout {
+FocusStage {
     id: root
-    spacing: 10
-    property int subTab: 0  // 0: MCP, 1: Plugins, 2: Conversaciones
+    property int activeModule: 0
     signal openConsoleRequested()
 
-    // Left: MCP / Plugins / Conversations switcher
-    HudPanel {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 520
-        Layout.fillHeight: true
-        code: "03-A"
-        title: root.subTab === 0 ? "Servidores MCP" : (root.subTab === 1 ? "Plugins AGY" : "Conversaciones Guardadas")
-        subtitle: root.subTab === 0
-                  ? (agyBridge.mcpEnabledCount + " activos de " + agyBridge.mcpServers.length)
-                  : (root.subTab === 1
-                     ? (agyBridge.pluginsEnabledCount + " activos de " + agyBridge.plugins.length)
-                     : agyBridge.conversationsSummary)
-        accent: root.subTab === 0 ? Theme.jadeGlow : (root.subTab === 1 ? Theme.sageMuted : Theme.jadeSoft)
-        pad: 10
+    currentIndex: root.activeModule
+    onModuleChanged: (idx) => { root.activeModule = idx }
+    modules: [
+        { code: "03-A", title: "Servidores MCP",   icon: "mcp",    metric: agyBridge.mcpEnabledCount + "/" + agyBridge.mcpServers.length, accent: Theme.jadeGlow, comp: compMcp },
+        { code: "03-B", title: "Plugins",          icon: "apps",   metric: agyBridge.pluginsEnabledCount + "/" + agyBridge.plugins.length, accent: Theme.sageMuted, comp: compPlugins },
+        { code: "03-C", title: "Conversaciones",   icon: "list",   metric: String(agyBridge.conversations.length), accent: Theme.jadeSoft, comp: compConvs },
+        { code: "03-D", title: "Servidor & Remoto",icon: "server", metric: agyBridge.serverStatus === "active" ? "ON" : "OFF", accent: agyBridge.serverStatus === "active" ? Theme.ok : Theme.warn, comp: compInfra }
+    ]
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 5
+    Component {
+        id: compMcp
+        HudPanel {
+            code: "03-A"
+            title: "Servidores MCP"
+            subtitle: agyBridge.mcpEnabledCount + " activos de " + agyBridge.mcpServers.length
+            accent: Theme.jadeGlow
+            pad: 12
 
-            ActionButton {
-                text: "MCP (" + agyBridge.mcpEnabledCount + ")"
-                accent: Theme.jadeGlow
-                active: root.subTab === 0
-                invertedActive: root.subTab === 0
-                implicitWidth: 90
-                implicitHeight: 26
-                fontSize: 9
-                onClicked: root.subTab = 0
-            }
-            ActionButton {
-                text: "PLUGINS (" + agyBridge.pluginsEnabledCount + ")"
-                accent: Theme.sageMuted
-                active: root.subTab === 1
-                invertedActive: root.subTab === 1
-                implicitWidth: 106
-                implicitHeight: 26
-                fontSize: 9
-                onClicked: root.subTab = 1
-            }
-            ActionButton {
-                text: "CONVS (" + agyBridge.conversations.length + ")"
-                accent: Theme.jadeSoft
-                active: root.subTab === 2
-                invertedActive: root.subTab === 2
-                implicitWidth: 98
-                implicitHeight: 26
-                fontSize: 9
-                onClicked: root.subTab = 2
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton { iconName: "sync"; text: "Actualizar"; implicitHeight: 28; fontSize: 10; onClicked: agyBridge.refreshMcp() }
             }
 
-            Item { Layout.fillWidth: true }
-
-            ActionButton {
-                visible: root.subTab === 2
-                text: "Compactar"
-                accent: Theme.warn
-                implicitWidth: 88
-                implicitHeight: 26
-                fontSize: 9
-                onClicked: agyBridge.compactConversations()
-            }
-
-            ActionButton {
-                text: "Actualizar"
-                badge: "↻"
-                implicitWidth: 96
-                implicitHeight: 26
-                fontSize: 9
-                onClicked: {
-                    if (root.subTab === 0) agyBridge.refreshMcp()
-                    else if (root.subTab === 1) agyBridge.refreshPlugins()
-                    else agyBridge.refreshConversations()
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                model: agyBridge.mcpServers
+                delegate: McpRow {
+                    required property var modelData
+                    width: ListView.view.width
+                    serverName: modelData.name
+                    serverType: modelData.type
+                    commandText: modelData.command
+                    serverEnabled: modelData.enabled
+                    onToggled: (name, enable) => agyBridge.toggleMcp(name, enable)
                 }
             }
         }
+    }
 
-        // Sub-view 0: MCP Servers
-        Flickable {
-            visible: root.subTab === 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            contentWidth: width
-            contentHeight: mcpList.implicitHeight
-            clip: true
+    Component {
+        id: compPlugins
+        HudPanel {
+            code: "03-B"
+            title: "Plugins AGY"
+            subtitle: agyBridge.pluginsEnabledCount + " activos de " + agyBridge.plugins.length
+            accent: Theme.sageMuted
+            pad: 12
 
-            ColumnLayout {
-                id: mcpList
-                width: parent.width
-                spacing: 5
-
-                Repeater {
-                    model: agyBridge.mcpServers
-                    delegate: McpRow {
-                        required property var modelData
-                        serverName: modelData.name
-                        serverType: modelData.type
-                        commandText: modelData.command
-                        serverEnabled: modelData.enabled
-                        onToggled: (name, enable) => agyBridge.toggleMcp(name, enable)
-                    }
-                }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                ActionButton { iconName: "sync"; text: "Actualizar"; implicitHeight: 28; fontSize: 10; onClicked: agyBridge.refreshPlugins() }
             }
-        }
 
-        // Sub-view 1: Plugins
-        Flickable {
-            visible: root.subTab === 1
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            contentWidth: width
-            contentHeight: pluginList.implicitHeight
-            clip: true
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                model: agyBridge.plugins
+                delegate: Rectangle {
+                    required property var modelData
+                    width: ListView.view.width
+                    implicitHeight: 54
+                    color: modelData.enabled ? Theme.jadeWell : Theme.voidBg
+                    border.width: 1
+                    border.color: modelData.enabled ? Theme.jade : Theme.border
 
-            ColumnLayout {
-                id: pluginList
-                width: parent.width
-                spacing: 5
-
-                Repeater {
-                    model: agyBridge.plugins
-                    delegate: Rectangle {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        implicitHeight: 46
-                        radius: 0
-                        color: modelData.enabled ? Theme.jadeWell : Theme.voidBg
-                        border.width: 1
-                        border.color: modelData.enabled ? Theme.jade : Theme.border
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 10
-
-                            Rectangle {
-                                width: 6; height: 6; radius: 0
-                                color: modelData.enabled ? Theme.sageMuted : Theme.borderStrong
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 12
+                        Rectangle { width: 7; height: 7; color: modelData.enabled ? Theme.sageMuted : Theme.borderStrong }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            RowLayout {
+                                spacing: 10
+                                Text { text: modelData.name; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                Text { text: "v" + modelData.version + " · " + modelData.skillsCount + " skills"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 10 }
                             }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 1
-                                RowLayout {
-                                    spacing: 8
-                                    Text {
-                                        text: modelData.name
-                                        color: Theme.textBright
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 11
-                                        font.weight: Font.DemiBold
-                                    }
-                                    Text {
-                                        text: "v" + modelData.version + " · " + modelData.skillsCount + " skills"
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontMono
-                                        font.pixelSize: 9
-                                    }
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: modelData.source
-                                    color: Theme.textDim
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 9
-                                }
-                            }
-
-                            ActionButton {
-                                text: modelData.enabled ? "ACTIVO" : "OFF"
-                                accent: modelData.enabled ? Theme.sageMuted : Theme.textDim
-                                active: modelData.enabled
-                                implicitWidth: 82
-                                implicitHeight: 26
-                                fontSize: 9
-                                onClicked: agyBridge.togglePlugin(modelData.name, !modelData.enabled)
-                            }
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.source; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
                         }
-                    }
-                }
-            }
-        }
-
-        // Sub-view 2: Saved Conversations
-        Flickable {
-            visible: root.subTab === 2
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            contentWidth: width
-            contentHeight: convList.implicitHeight
-            clip: true
-
-            ColumnLayout {
-                id: convList
-                width: parent.width
-                spacing: 5
-
-                Repeater {
-                    model: agyBridge.conversations
-                    delegate: Rectangle {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        implicitHeight: 48
-                        radius: 0
-                        color: agyBridge.lastConversationId === modelData.id ? Theme.jadeWell : Theme.voidBg
-                        border.width: 1
-                        border.color: agyBridge.lastConversationId === modelData.id ? Theme.jadeGlow : Theme.border
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 8
-                            spacing: 10
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Text {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: modelData.title
-                                    color: Theme.textBright
-                                    font.family: Theme.fontBody
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                }
-                                Text {
-                                    text: modelData.id.slice(0, 12) + "  ·  " + modelData.size + "  ·  " + modelData.modified + "  ·  " + modelData.status
-                                    color: Theme.textDim
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                }
-                            }
-
-                            ActionButton {
-                                text: "Retomar"
-                                accent: Theme.jadeGlow
-                                implicitWidth: 70
-                                implicitHeight: 24
-                                fontSize: 9
-                                onClicked: {
-                                    agyBridge.openConversation(modelData.id)
-                                    root.openConsoleRequested()
-                                }
-                            }
-                            ActionButton {
-                                text: "×"
-                                danger: true
-                                implicitWidth: 26
-                                implicitHeight: 24
-                                fontSize: 10
-                                onClicked: agyBridge.cleanConversation(modelData.id)
-                            }
+                        ActionButton {
+                            text: modelData.enabled ? "ACTIVO" : "OFF"
+                            accent: modelData.enabled ? Theme.sageMuted : Theme.textDim
+                            active: modelData.enabled
+                            implicitWidth: 88; implicitHeight: 28; fontSize: 10
+                            onClicked: agyBridge.togglePlugin(modelData.name, !modelData.enabled)
                         }
                     }
                 }
@@ -270,196 +109,163 @@ RowLayout {
         }
     }
 
-    // Right: Shared Server, Remote Control & Agents
-    ColumnLayout {
-        Layout.fillWidth: false
-        Layout.preferredWidth: 336
-        Layout.minimumWidth: 300
-        Layout.fillHeight: true
-        spacing: 10
-
+    Component {
+        id: compConvs
         HudPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 152
-            Layout.minimumHeight: 146
-            code: "03-B"
-            title: "Servidor AGY"
-            subtitle: agyBridge.serverStatus.toUpperCase()
-            accent: agyBridge.serverStatus === "active" ? Theme.ok : Theme.jadeGlow
-            pad: 10
-
-            Text {
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: agyBridge.serverDetail
-                color: Theme.textMuted
-                font.family: Theme.fontMono
-                font.pixelSize: 9
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 5
-                ActionButton {
-                    Layout.fillWidth: true
-                    text: "Iniciar"
-                    accent: Theme.ok
-                    active: agyBridge.serverStatus === "active"
-                    implicitHeight: 26
-                    fontSize: 9
-                    onClicked: agyBridge.serverAction("start")
-                }
-                ActionButton {
-                    Layout.fillWidth: true
-                    text: "Reiniciar"
-                    accent: Theme.warn
-                    implicitHeight: 26
-                    fontSize: 9
-                    onClicked: agyBridge.serverAction("restart")
-                }
-                ActionButton {
-                    text: "Stop"
-                    danger: true
-                    implicitWidth: 50
-                    implicitHeight: 26
-                    fontSize: 9
-                    onClicked: agyBridge.serverAction("stop")
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 5
-                ActionButton {
-                    Layout.fillWidth: true
-                    text: "AGY Hub :4400"
-                    accent: Theme.jadeSoft
-                    implicitHeight: 24
-                    fontSize: 9
-                    onClicked: agyBridge.openAgyHub()
-                }
-                ActionButton {
-                    Layout.fillWidth: true
-                    text: "Agent View"
-                    accent: Theme.sageMuted
-                    implicitHeight: 24
-                    fontSize: 9
-                    onClicked: agyBridge.openAgentView()
-                }
-            }
-        }
-
-        HudPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            Layout.preferredHeight: 126
-            Layout.minimumHeight: 120
             code: "03-C"
-            title: "Control Remoto"
-            subtitle: agyBridge.remoteStatus.toUpperCase()
-            accent: agyBridge.remoteStatus === "active" ? Theme.ok : Theme.warn
-            pad: 10
-
-            Text {
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                text: agyBridge.remoteDetail
-                color: Theme.textMuted
-                font.family: Theme.fontMono
-                font.pixelSize: 9
-            }
+            title: "Conversaciones Guardadas"
+            subtitle: agyBridge.conversationsSummary
+            accent: Theme.jadeSoft
+            pad: 12
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 5
-                ActionButton {
-                    Layout.fillWidth: true
-                    text: "Iniciar"
-                    accent: Theme.ok
-                    active: agyBridge.remoteStatus === "active"
-                    implicitHeight: 26
-                    fontSize: 9
-                    onClicked: agyBridge.remoteControlAction("start")
-                }
-                ActionButton {
-                    Layout.fillWidth: true
-                    text: "Detener"
-                    danger: true
-                    implicitHeight: 26
-                    fontSize: 9
-                    onClicked: agyBridge.remoteControlAction("stop")
-                }
-                ActionButton {
-                    text: "↻"
-                    implicitWidth: 30
-                    implicitHeight: 26
-                    onClicked: agyBridge.refreshRemoteStatus()
-                }
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                ActionButton { text: "Compactar"; accent: Theme.warn; implicitHeight: 28; fontSize: 10; onClicked: agyBridge.compactConversations() }
+                ActionButton { iconName: "sync"; text: "Actualizar"; implicitHeight: 28; fontSize: 10; onClicked: agyBridge.refreshConversations() }
             }
-        }
 
-        HudPanel {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            code: "03-D"
-            title: "Agentes Registrados"
-            subtitle: agyBridge.agents.length + " disp."
-            accent: Theme.sageMuted
-            pad: 10
-
-            Flickable {
+            ListView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: agentCol.implicitHeight
                 clip: true
+                spacing: 6
+                model: agyBridge.conversations
+                delegate: Rectangle {
+                    required property var modelData
+                    width: ListView.view.width
+                    implicitHeight: 56
+                    color: agyBridge.lastConversationId === modelData.id ? Theme.jadeWell : Theme.voidBg
+                    border.width: 1
+                    border.color: agyBridge.lastConversationId === modelData.id ? Theme.jadeGlow : Theme.border
 
-                ColumnLayout {
-                    id: agentCol
-                    width: parent.width
-                    spacing: 4
-
-                    Repeater {
-                        model: agyBridge.agents
-                        delegate: Rectangle {
-                            required property string modelData
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 10
+                        spacing: 12
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            implicitHeight: 26
-                            radius: 0
-                            color: agyBridge.activeAgent === modelData ? Theme.jadeWell : Theme.voidBg
-                            border.width: 1
-                            border.color: agyBridge.activeAgent === modelData ? Theme.jadeGlow : Theme.border
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                Text {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: modelData
-                                    color: agyBridge.activeAgent === modelData ? Theme.textBright : Theme.textSoft
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 9
-                                }
-                                Text {
-                                    visible: agyBridge.activeAgent === modelData
-                                    text: "ACTIVO"
-                                    color: Theme.jadeGlow
-                                    font.family: Theme.fontMono
-                                    font.pixelSize: 8
-                                    font.weight: Font.Bold
-                                }
+                            spacing: 2
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.title; color: Theme.textBright; font.family: Theme.fontBody; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Text { text: modelData.id.slice(0, 12) + "  ·  " + modelData.size + "  ·  " + modelData.modified + "  ·  " + modelData.status; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                        }
+                        ActionButton {
+                            text: "Retomar"
+                            accent: Theme.jadeGlow
+                            implicitWidth: 82; implicitHeight: 28; fontSize: 10
+                            onClicked: {
+                                agyBridge.openConversation(modelData.id)
+                                root.openConsoleRequested()
                             }
+                        }
+                        ActionButton {
+                            iconName: "trash"
+                            iconOnly: true
+                            danger: true
+                            implicitWidth: 30; implicitHeight: 28
+                            onClicked: agyBridge.cleanConversation(modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    agyBridge.setAgent(agyBridge.activeAgent === modelData ? "" : modelData)
-                                }
-                            }
+    Component {
+        id: compInfra
+        RowLayout {
+            spacing: 12
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 50
+                Layout.fillHeight: true
+                spacing: 12
+
+                HudPanel {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 196
+                    code: "03-D1"
+                    title: "Servidor AGY Compartido"
+                    subtitle: agyBridge.serverStatus.toUpperCase()
+                    accent: agyBridge.serverStatus === "active" ? Theme.ok : Theme.jadeGlow
+                    pad: 14
+
+                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: agyBridge.serverDetail; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 11 }
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        ActionButton { Layout.fillWidth: true; iconName: "play"; text: "Iniciar"; accent: Theme.ok; active: agyBridge.serverStatus === "active"; implicitHeight: 34; fontSize: 10; onClicked: agyBridge.serverAction("start") }
+                        ActionButton { Layout.fillWidth: true; iconName: "sync"; text: "Reiniciar"; accent: Theme.warn; implicitHeight: 34; fontSize: 10; onClicked: agyBridge.serverAction("restart") }
+                        ActionButton { iconName: "stop"; iconOnly: true; danger: true; implicitWidth: 38; implicitHeight: 34; onClicked: agyBridge.serverAction("stop") }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        ActionButton { Layout.fillWidth: true; iconName: "globe"; text: "AGY Hub :4400"; accent: Theme.jadeSoft; implicitHeight: 32; fontSize: 10; onClicked: agyBridge.openAgyHub() }
+                        ActionButton { Layout.fillWidth: true; iconName: "users"; text: "Agent View"; accent: Theme.sageMuted; implicitHeight: 32; fontSize: 10; onClicked: agyBridge.openAgentView() }
+                    }
+                }
+
+                HudPanel {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    code: "03-D2"
+                    title: "Control Remoto AGY"
+                    subtitle: agyBridge.remoteStatus.toUpperCase()
+                    accent: agyBridge.remoteStatus === "active" ? Theme.ok : Theme.warn
+                    pad: 14
+
+                    Text { Layout.fillWidth: true; wrapMode: Text.Wrap; text: agyBridge.remoteDetail; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 11 }
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        ActionButton { Layout.fillWidth: true; iconName: "play"; text: "Iniciar"; accent: Theme.ok; active: agyBridge.remoteStatus === "active"; implicitHeight: 34; fontSize: 10; onClicked: agyBridge.remoteControlAction("start") }
+                        ActionButton { Layout.fillWidth: true; iconName: "stop"; text: "Detener"; danger: true; implicitHeight: 34; fontSize: 10; onClicked: agyBridge.remoteControlAction("stop") }
+                        ActionButton { iconName: "sync"; iconOnly: true; implicitWidth: 38; implicitHeight: 34; onClicked: agyBridge.refreshRemoteStatus() }
+                    }
+                }
+            }
+
+            HudPanel {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 50
+                Layout.fillHeight: true
+                code: "03-D3"
+                title: "Agentes Registrados"
+                subtitle: agyBridge.agents.length + " disponibles"
+                accent: Theme.sageMuted
+                pad: 14
+
+                ListView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    spacing: 6
+                    model: agyBridge.agents
+                    delegate: Rectangle {
+                        required property string modelData
+                        width: ListView.view.width
+                        implicitHeight: 38
+                        color: agyBridge.activeAgent === modelData ? Theme.jadeWell : Theme.voidBg
+                        border.width: 1
+                        border.color: agyBridge.activeAgent === modelData ? Theme.jadeGlow : Theme.border
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 10
+                            HudIcon { name: "ai"; width: 14; height: 14; color: agyBridge.activeAgent === modelData ? Theme.jadeGlow : Theme.textDim }
+                            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData; color: agyBridge.activeAgent === modelData ? Theme.textBright : Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 11 }
+                            Text { visible: agyBridge.activeAgent === modelData; text: "ACTIVO"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: agyBridge.setAgent(agyBridge.activeAgent === modelData ? "" : modelData)
                         }
                     }
                 }

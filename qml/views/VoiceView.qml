@@ -4,9 +4,9 @@ import QtQuick.Layouts
 import "../theme"
 import "../components"
 
-ColumnLayout {
+FocusStage {
     id: root
-    spacing: 10
+    property int activeModule: 0
 
     function stateColor() {
         if (voiceCtrl.state === "awake") return Theme.warn
@@ -28,313 +28,229 @@ ColumnLayout {
         return "DESACTIVADA (0% CPU)"
     }
 
-    // Mic muted warning strip
-    Rectangle {
-        Layout.fillWidth: true
-        Layout.fillHeight: false
-        Layout.preferredHeight: 34
-        visible: mediaCtrl.micMuted
-        radius: 0
-        color: Theme.warnWell
-        border.width: 1
-        border.color: Theme.warn
+    currentIndex: root.activeModule
+    onModuleChanged: (idx) => { root.activeModule = idx }
+    modules: [
+        { code: "06-A", title: "Enlace de Voz",   icon: "voice",    metric: voiceCtrl.running ? "ON" : "OFF", accent: root.stateColor(), comp: compLive },
+        { code: "06-B", title: "Personalización", icon: "settings", metric: voiceCtrl.assistantName.toUpperCase(), accent: Theme.sageMuted, comp: compConfig }
+    ]
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 10
-            spacing: 10
-            Rectangle { width: 6; height: 6; color: Theme.warn }
-            Text {
-                Layout.fillWidth: true
-                text: "MICRÓFONO SILENCIADO (MUTED) — ACTÍVALO PARA USAR «HOLA " + voiceCtrl.assistantName.toUpperCase() + "»."
-                color: Theme.warnBright
-                font.family: Theme.fontMono
-                font.pixelSize: 9
-            }
-            ActionButton {
-                text: "Activar micrófono"
-                accent: Theme.warn
-                active: true
-                invertedActive: true
-                implicitWidth: 132
-                implicitHeight: 22
-                fontSize: 8
-                onClicked: mediaCtrl.toggleMicMute()
-            }
-        }
-    }
-
-    // Row 1: Silo/3BP Geometric Reticle & Voice Controls
-    HudPanel {
-        Layout.fillWidth: true
-        Layout.fillHeight: false
-        Layout.preferredHeight: 164
-        Layout.minimumHeight: 156
-        code: "06-A"
-        title: "Asistente de Voz · " + voiceCtrl.assistantName + " (" + voiceCtrl.pronunciation + ")"
-        subtitle: voiceCtrl.modelReady ? "Vosk wake + Whisper ES + Piper neural" : "Modelo no encontrado"
-        accent: root.stateColor()
-        pad: 12
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 16
-
-            // Silo S3 targeting reticle + 3BP hex lock (static calm geometry)
-            Item {
-                Layout.preferredWidth: 112
-                Layout.preferredHeight: 112
-                Layout.alignment: Qt.AlignVCenter
-
-                Canvas {
-                    id: reticle
-                    anchors.fill: parent
-                    readonly property color col: root.stateColor()
-                    onColChanged: requestPaint()
-                    onPaint: {
-                        var ctx = getContext("2d")
-                        ctx.reset()
-                        var cx = width / 2
-                        var cy = height / 2
-                        var r = 46
-
-                        // Outer concentric hairline ring
-                        ctx.beginPath()
-                        ctx.arc(cx, cy, r, 0, Math.PI * 2, false)
-                        ctx.strokeStyle = Theme.borderStrong
-                        ctx.lineWidth = 1
-                        ctx.stroke()
-
-                        // Crosshair ticks
-                        ctx.strokeStyle = col
-                        ctx.lineWidth = 1.2
-                        ctx.beginPath()
-                        ctx.moveTo(cx - r - 6, cy); ctx.lineTo(cx - r + 8, cy)
-                        ctx.moveTo(cx + r - 8, cy); ctx.lineTo(cx + r + 6, cy)
-                        ctx.moveTo(cx, cy - r - 6); ctx.lineTo(cx, cy - r + 8)
-                        ctx.moveTo(cx, cy + r - 8); ctx.lineTo(cx, cy + r + 6)
-                        ctx.stroke()
-
-                        // Inner hexagon lock (homage to 3BP brain scan reticle)
-                        ctx.beginPath()
-                        for (var i = 0; i < 6; i++) {
-                            var ang = (Math.PI / 3) * i - Math.PI / 2
-                            var hx = cx + 34 * Math.cos(ang)
-                            var hy = cy + 34 * Math.sin(ang)
-                            if (i === 0) ctx.moveTo(hx, hy)
-                            else ctx.lineTo(hx, hy)
-                        }
-                        ctx.closePath()
-                        ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, 0.10)
-                        ctx.fill()
-                        ctx.lineWidth = 1.3
-                        ctx.strokeStyle = col
-                        ctx.stroke()
-
-                        // Silo diagonal corner brackets
-                        ctx.strokeStyle = Theme.text
-                        ctx.globalAlpha = 0.6
-                        ctx.lineWidth = 1
-                        var b = 10
-                        ctx.beginPath()
-                        ctx.moveTo(4, b); ctx.lineTo(4, 4); ctx.lineTo(b, 4)
-                        ctx.moveTo(width - b, 4); ctx.lineTo(width - 4, 4); ctx.lineTo(width - 4, b)
-                        ctx.moveTo(width - 4, height - b); ctx.lineTo(width - 4, height - 4); ctx.lineTo(width - b, height - 4)
-                        ctx.moveTo(b, height - 4); ctx.lineTo(4, height - 4); ctx.lineTo(4, height - b)
-                        ctx.stroke()
-                    }
-                    Component.onCompleted: requestPaint()
-                }
-
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 2
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 6; height: 6; radius: 0
-                        color: root.stateColor()
-                    }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: voiceCtrl.assistantName.toUpperCase()
-                        color: Theme.textBright
-                        font.family: Theme.fontMono
-                        font.pixelSize: 10
-                        font.weight: Font.Bold
-                        font.letterSpacing: 1.2
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: voiceCtrl.triggerNow()
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 8
-
-                Text {
-                    text: root.stateLabel()
-                    color: root.stateColor()
-                    font.family: Theme.fontDisplay
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
-                    font.letterSpacing: 1.4
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: voiceCtrl.livePartial ? ("OIGO: «" + voiceCtrl.livePartial + "»") : voiceCtrl.statusDetail
-                    color: Theme.text
-                    font.family: Theme.fontMono
-                    font.pixelSize: 10
-                }
-
-                // Precision linear audio energy bar + VAD marker
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 8
-                    radius: 0
-                    color: Theme.voidBg
-                    border.width: 1
-                    border.color: Theme.border
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 1
-                        width: Math.max(0, (parent.width - 2) * Math.max(0, Math.min(1, voiceCtrl.audioLevel / 3000)))
-                        color: voiceCtrl.audioLevel >= voiceCtrl.vadThreshold ? Theme.okBright : Theme.jadeGlow
-                        Behavior on width { NumberAnimation { duration: 100 } }
-                    }
-                    Rectangle {
-                        x: parent.width * Math.max(0, Math.min(1, voiceCtrl.vadThreshold / 3000))
-                        width: 2
-                        height: parent.height + 4
-                        y: -2
-                        color: Theme.warn
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    ActionButton {
-                        text: voiceCtrl.running ? "DETENER ESCUCHA" : "ACTIVAR «HOLA " + voiceCtrl.assistantName.toUpperCase() + "»"
-                        accent: voiceCtrl.running ? Theme.err : Theme.ok
-                        active: voiceCtrl.running
-                        implicitWidth: 204
-                        implicitHeight: 30
-                        fontSize: 9
-                        onClicked: voiceCtrl.toggleListening()
-                    }
-                    ActionButton {
-                        text: "Hablar ahora"
-                        accent: Theme.warn
-                        implicitWidth: 108
-                        implicitHeight: 30
-                        fontSize: 9
-                        onClicked: voiceCtrl.triggerNow()
-                    }
-                    ActionButton {
-                        text: "Probar alerta"
-                        accent: Theme.jadeGlow
-                        implicitWidth: 102
-                        implicitHeight: 30
-                        fontSize: 9
-                        onClicked: voiceCtrl.testChime()
-                    }
-                    ActionButton {
-                        text: "Probar voz"
-                        accent: Theme.sageMuted
-                        implicitWidth: 94
-                        implicitHeight: 30
-                        fontSize: 9
-                        onClicked: voiceCtrl.testSpeech()
-                    }
-                }
-            }
-        }
-    }
-
-    // Row 2: Persona Config & Activity/Test
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        spacing: 10
-
+    // ---------- 06-A: Centralized Voice Reticle & Live Activity ----------
+    Component {
+        id: compLive
         HudPanel {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 56
-            Layout.fillHeight: true
+            code: "06-A"
+            title: "Asistente de Voz · " + voiceCtrl.assistantName + " (" + voiceCtrl.pronunciation + ")"
+            subtitle: voiceCtrl.modelReady ? "Vosk wake + Whisper ES + Piper neural" : "Modelo no encontrado"
+            accent: root.stateColor()
+            pad: 16
+
+            Rectangle {
+                Layout.fillWidth: true; Layout.preferredHeight: 34; visible: mediaCtrl.micMuted
+                color: Theme.warnWell; border.width: 1; border.color: Theme.warn
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 10
+                    HudIcon { name: "mic-off"; width: 15; height: 15; color: Theme.warn }
+                    Text { Layout.fillWidth: true; text: "MICRÓFONO SILENCIADO — ACTÍVALO PARA USAR «HOLA " + voiceCtrl.assistantName.toUpperCase() + "»."; color: Theme.warnBright; font.family: Theme.fontMono; font.pixelSize: 10 }
+                    ActionButton { iconName: "mic"; text: "Activar"; accent: Theme.warn; active: true; invertedActive: true; implicitHeight: 24; fontSize: 9; onClicked: mediaCtrl.toggleMicMute() }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 22
+
+                // Large showcase Silo/3BP lock reticle
+                Item {
+                    Layout.preferredWidth: 230
+                    Layout.preferredHeight: 230
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Canvas {
+                        id: reticle
+                        anchors.fill: parent
+                        readonly property color col: root.stateColor()
+                        onColChanged: requestPaint()
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.reset()
+                            var cx = width / 2
+                            var cy = height / 2
+                            var r = 92
+
+                            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.strokeStyle = Theme.borderStrong; ctx.lineWidth = 1.2; ctx.stroke()
+                            ctx.beginPath(); ctx.setLineDash([3, 7]); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.globalAlpha = 0.4; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1.0
+
+                            ctx.strokeStyle = col; ctx.lineWidth = 1.8
+                            ctx.beginPath()
+                            ctx.moveTo(cx - r - 14, cy); ctx.lineTo(cx - r + 14, cy)
+                            ctx.moveTo(cx + r - 14, cy); ctx.lineTo(cx + r + 14, cy)
+                            ctx.moveTo(cx, cy - r - 14); ctx.lineTo(cx, cy - r + 14)
+                            ctx.moveTo(cx, cy + r - 14); ctx.lineTo(cx, cy + r + 14)
+                            ctx.stroke()
+
+                            ctx.beginPath()
+                            for (var i = 0; i < 6; i++) {
+                                var ang = (Math.PI / 3) * i - Math.PI / 2
+                                var hx = cx + 66 * Math.cos(ang)
+                                var hy = cy + 66 * Math.sin(ang)
+                                if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy)
+                            }
+                            ctx.closePath()
+                            ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, 0.12)
+                            ctx.fill()
+                            ctx.lineWidth = 1.6
+                            ctx.strokeStyle = col
+                            ctx.stroke()
+
+                            ctx.strokeStyle = Theme.text; ctx.globalAlpha = 0.55; ctx.lineWidth = 1.2
+                            var b = 18
+                            ctx.beginPath()
+                            ctx.moveTo(4, b); ctx.lineTo(4, 4); ctx.lineTo(b, 4)
+                            ctx.moveTo(width - b, 4); ctx.lineTo(width - 4, 4); ctx.lineTo(width - 4, b)
+                            ctx.moveTo(width - 4, height - b); ctx.lineTo(width - 4, height - 4); ctx.lineTo(width - b, height - 4)
+                            ctx.moveTo(b, height - 4); ctx.lineTo(4, height - 4); ctx.lineTo(4, height - b)
+                            ctx.stroke()
+                        }
+                        Component.onCompleted: requestPaint()
+                    }
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        HudIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "voice"; width: 22; height: 22; color: root.stateColor() }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: voiceCtrl.assistantName.toUpperCase(); color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 16; font.weight: Font.Bold; font.letterSpacing: 2.0 }
+                    }
+
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: voiceCtrl.triggerNow() }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 12
+
+                    Text { text: root.stateLabel(); color: root.stateColor(); font.family: Theme.fontDisplay; font.pixelSize: 20; font.weight: Font.Bold; font.letterSpacing: 1.5 }
+                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: voiceCtrl.livePartial ? ("OIGO: «" + voiceCtrl.livePartial + "»") : voiceCtrl.statusDetail; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 12 }
+
+                    // Live audio bar
+                    Rectangle {
+                        Layout.fillWidth: true; height: 12; color: Theme.voidBg; border.width: 1; border.color: Theme.border
+                        Rectangle {
+                            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.margins: 1
+                            width: Math.max(0, (parent.width - 2) * Math.max(0, Math.min(1, voiceCtrl.audioLevel / 3000)))
+                            color: voiceCtrl.audioLevel >= voiceCtrl.vadThreshold ? Theme.okBright : Theme.jadeGlow
+                            Behavior on width { NumberAnimation { duration: 100 } }
+                        }
+                        Rectangle { x: parent.width * Math.max(0, Math.min(1, voiceCtrl.vadThreshold / 3000)); width: 2; height: parent.height + 6; y: -3; color: Theme.warn }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        ActionButton {
+                            iconName: voiceCtrl.running ? "stop" : "mic"
+                            text: voiceCtrl.running ? "DETENER ESCUCHA" : "ACTIVAR «HOLA " + voiceCtrl.assistantName.toUpperCase() + "»"
+                            accent: voiceCtrl.running ? Theme.err : Theme.ok
+                            active: voiceCtrl.running
+                            implicitHeight: 36; fontSize: 10
+                            onClicked: voiceCtrl.toggleListening()
+                        }
+                        ActionButton { iconName: "voice"; text: "Hablar"; accent: Theme.warn; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.triggerNow() }
+                        ActionButton { iconName: "music"; text: "Alerta"; accent: Theme.jadeGlow; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testChime() }
+                        ActionButton { iconName: "vol"; text: "Probar voz"; accent: Theme.sageMuted; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testSpeech() }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.fillHeight: true; color: Theme.voidBg; border.width: 1; border.color: Theme.border
+                            ColumnLayout {
+                                anchors.fill: parent; anchors.margins: 12; spacing: 4
+                                Text { text: "ÚLTIMA ORDEN"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9; font.letterSpacing: 1.1 }
+                                Text { Layout.fillWidth: true; Layout.fillHeight: true; wrapMode: Text.Wrap; text: voiceCtrl.lastHeard || "Aún sin órdenes registradas."; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 13 }
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.fillHeight: true; color: Theme.voidBg; border.width: 1; border.color: Theme.border
+                            ColumnLayout {
+                                anchors.fill: parent; anchors.margins: 12; spacing: 4
+                                Text { text: "RESPUESTA"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9; font.letterSpacing: 1.1 }
+                                Text { Layout.fillWidth: true; Layout.fillHeight: true; wrapMode: Text.Wrap; text: voiceCtrl.lastReply || "—"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 13 }
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: "Rápidas: «reproduce la música» · «pausa» · «abre Strawberry» · «cierra Strawberry» · «abre calculadora» · «brillo al 70» · «modo enfoque»"
+                        color: Theme.textDim
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Rectangle {
+                            Layout.fillWidth: true; implicitHeight: 40; color: Theme.voidBg; border.width: 1; border.color: simInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
+                            TextInput {
+                                id: simInput
+                                anchors.fill: parent; anchors.margins: 10
+                                color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12
+                                verticalAlignment: TextInput.AlignVCenter; clip: true
+                                Keys.onReturnPressed: { if (simInput.text.trim()) { voiceCtrl.simulateCommand(simInput.text); simInput.text = "" } }
+                                Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !simInput.text && !simInput.activeFocus; text: "> Simular orden de voz (ej. «reproduce la música»)..."; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 11 }
+                            }
+                        }
+                        ActionButton {
+                            iconName: "send"; text: "Probar"; accent: Theme.jadeGlow; active: true; invertedActive: true; implicitWidth: 96; implicitHeight: 40; fontSize: 10
+                            onClicked: { if (simInput.text.trim()) { voiceCtrl.simulateCommand(simInput.text); simInput.text = "" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- 06-B: Spacious Voice & Neural TTS Configuration ----------
+    Component {
+        id: compConfig
+        HudPanel {
             code: "06-B"
-            title: "Personalización"
-            subtitle: "config/voice.json"
+            title: "Personalización de Voz"
+            subtitle: "config/voice.json · Piper TTS neural offline"
             accent: Theme.sageMuted
-            pad: 12
+            pad: 20
 
             GridLayout {
                 Layout.fillWidth: true
+                Layout.maximumWidth: 920
                 columns: 2
-                rowSpacing: 8
-                columnSpacing: 10
+                rowSpacing: 14
+                columnSpacing: 20
 
-                Text { text: "NOMBRE IA"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { text: "NOMBRE IA"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Rectangle {
-                    Layout.fillWidth: true; implicitHeight: 28; radius: 0
-                    color: Theme.voidBg; border.width: 1; border.color: nameInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
-                    TextInput {
-                        id: nameInput
-                        anchors.fill: parent; anchors.margins: 7
-                        color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 10
-                        verticalAlignment: TextInput.AlignVCenter; clip: true
-                        text: voiceCtrl.assistantName
-                    }
+                    Layout.fillWidth: true; implicitHeight: 36; color: Theme.voidBg; border.width: 1; border.color: nameInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
+                    TextInput { id: nameInput; anchors.fill: parent; anchors.margins: 9; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; verticalAlignment: TextInput.AlignVCenter; clip: true; text: voiceCtrl.assistantName }
                 }
 
-                Text { text: "PRONUNCIACIÓN"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { text: "PRONUNCIACIÓN"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Rectangle {
-                    Layout.fillWidth: true; implicitHeight: 28; radius: 0
-                    color: Theme.voidBg; border.width: 1; border.color: pronInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
-                    TextInput {
-                        id: pronInput
-                        anchors.fill: parent; anchors.margins: 7
-                        color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 10
-                        verticalAlignment: TextInput.AlignVCenter; clip: true
-                        text: voiceCtrl.pronunciation
-                    }
+                    Layout.fillWidth: true; implicitHeight: 36; color: Theme.voidBg; border.width: 1; border.color: pronInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
+                    TextInput { id: pronInput; anchors.fill: parent; anchors.margins: 9; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; verticalAlignment: TextInput.AlignVCenter; clip: true; text: voiceCtrl.pronunciation }
                 }
 
-                Text {
-                    text: "FRASES WAKE"
-                    Layout.alignment: Qt.AlignTop
-                    Layout.topMargin: 6
-                    color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 9
-                }
+                Text { text: "FRASES WAKE"; Layout.alignment: Qt.AlignTop; Layout.topMargin: 8; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Rectangle {
-                    Layout.fillWidth: true; implicitHeight: 112; radius: 0
-                    color: Theme.voidBg; border.width: 1; border.color: phrasesInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
-                    TextEdit {
-                        id: phrasesInput
-                        anchors.fill: parent; anchors.margins: 7
-                        color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 9
-                        wrapMode: TextEdit.Wrap; clip: true
-                        text: voiceCtrl.wakePhrasesText
-                    }
+                    Layout.fillWidth: true; implicitHeight: 126; color: Theme.voidBg; border.width: 1; border.color: phrasesInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
+                    TextEdit { id: phrasesInput; anchors.fill: parent; anchors.margins: 10; color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 11; wrapMode: TextEdit.Wrap; clip: true; text: voiceCtrl.wakePhrasesText }
                 }
 
-                Text { text: "SENSIBILIDAD"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { text: "SENSIBILIDAD VAD"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
+                    Layout.fillWidth: true; spacing: 10
                     Slider {
                         id: vadSlider
                         from: 100; to: 1500; stepSize: 20
@@ -342,39 +258,33 @@ ColumnLayout {
                         Layout.fillWidth: true
                         onMoved: voiceCtrl.setVadThreshold(Math.round(value))
                         background: Rectangle {
-                            x: vadSlider.leftPadding
-                            y: vadSlider.topPadding + vadSlider.availableHeight / 2 - height / 2
-                            width: vadSlider.availableWidth; height: 3; radius: 0; color: Theme.borderStrong
-                            Rectangle { width: vadSlider.visualPosition * parent.width; height: parent.height; radius: 0; color: Theme.warn }
+                            x: vadSlider.leftPadding; y: vadSlider.topPadding + vadSlider.availableHeight / 2 - height / 2
+                            width: vadSlider.availableWidth; height: 4; color: Theme.borderStrong
+                            Rectangle { width: vadSlider.visualPosition * parent.width; height: parent.height; color: Theme.warn }
                         }
                         handle: Rectangle {
                             x: vadSlider.leftPadding + vadSlider.visualPosition * (vadSlider.availableWidth - width)
                             y: vadSlider.topPadding + vadSlider.availableHeight / 2 - height / 2
-                            width: 8; height: 14; radius: 0; color: Theme.textBright; border.color: Theme.warn; border.width: 1
+                            width: 10; height: 18; color: Theme.textBright; border.color: Theme.warn; border.width: 1
                         }
                     }
-                    Text { Layout.preferredWidth: 36; text: voiceCtrl.vadThreshold; color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 9 }
+                    Text { Layout.preferredWidth: 46; text: voiceCtrl.vadThreshold; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
                 }
 
-                Text { text: "VOZ NEURAL"; color: Theme.textMuted; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { text: "VOZ NEURAL"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Flow {
-                    Layout.fillWidth: true
-                    spacing: 5
+                    Layout.fillWidth: true; spacing: 8
                     Repeater {
                         model: voiceCtrl.availableVoices
                         delegate: ActionButton {
                             required property var modelData
+                            iconName: "vol"
                             text: modelData.label
                             accent: Theme.jadeGlow
                             active: voiceCtrl.speakVoice === modelData.id
                             invertedActive: voiceCtrl.speakVoice === modelData.id
-                            implicitWidth: 104
-                            implicitHeight: 26
-                            fontSize: 9
-                            onClicked: {
-                                voiceCtrl.setSpeakVoice(modelData.id)
-                                voiceCtrl.testSpeech()
-                            }
+                            implicitWidth: 140; implicitHeight: 36; fontSize: 11
+                            onClicked: { voiceCtrl.setSpeakVoice(modelData.id); voiceCtrl.testSpeech() }
                         }
                     }
                 }
@@ -383,129 +293,32 @@ ColumnLayout {
             Item { Layout.fillHeight: true }
 
             RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
+                Layout.fillWidth: true; spacing: 10
                 ActionButton {
-                    text: voiceCtrl.chimeEnabled ? "ALERTA: ON" : "ALERTA: OFF"
+                    iconName: "music"
+                    text: voiceCtrl.chimeEnabled ? "ALERTA SONORA: ON" : "ALERTA SONORA: OFF"
                     accent: voiceCtrl.chimeEnabled ? Theme.ok : Theme.textDim
                     active: voiceCtrl.chimeEnabled
-                    Layout.fillWidth: true
-                    implicitHeight: 28
-                    fontSize: 9
+                    implicitHeight: 36; fontSize: 10
                     onClicked: voiceCtrl.setChimeEnabled(!voiceCtrl.chimeEnabled)
                 }
                 ActionButton {
-                    text: voiceCtrl.speakReplies ? "RESPUESTA VOZ: ON" : "RESPUESTA VOZ: OFF"
+                    iconName: "vol"
+                    text: voiceCtrl.speakReplies ? "RESPUESTA EN VOZ: ON" : "RESPUESTA EN VOZ: OFF"
                     accent: voiceCtrl.speakReplies ? Theme.jadeGlow : Theme.textDim
                     active: voiceCtrl.speakReplies
-                    Layout.fillWidth: true
-                    implicitHeight: 28
-                    fontSize: 9
+                    implicitHeight: 36; fontSize: 10
                     onClicked: voiceCtrl.setSpeakReplies(!voiceCtrl.speakReplies)
                 }
+                Item { Layout.fillWidth: true }
                 ActionButton {
-                    text: "Guardar"
+                    iconName: "check"
+                    text: "Guardar cambios"
                     accent: Theme.jadeGlow
                     active: true
                     invertedActive: true
-                    implicitWidth: 88
-                    implicitHeight: 28
-                    fontSize: 9
+                    implicitWidth: 164; implicitHeight: 36; fontSize: 11
                     onClicked: voiceCtrl.saveVoiceSettings(nameInput.text, pronInput.text, phrasesInput.text)
-                }
-            }
-        }
-
-        HudPanel {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 44
-            Layout.fillHeight: true
-            code: "06-C"
-            title: "Actividad y Prueba"
-            subtitle: "PC LOCAL (0 CUOTA) + AGY"
-            accent: Theme.jadeGlow
-            pad: 12
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 62
-                radius: 0; color: Theme.voidBg; border.width: 1; border.color: Theme.border
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 10; spacing: 2
-                    Text { text: "ÚLTIMA ORDEN"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8; font.letterSpacing: 1.0 }
-                    Text {
-                        Layout.fillWidth: true; elide: Text.ElideRight
-                        text: voiceCtrl.lastHeard || "Aún sin órdenes registradas."
-                        color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 10
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 62
-                radius: 0; color: Theme.voidBg; border.width: 1; border.color: Theme.border
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 10; spacing: 2
-                    Text { text: "RESPUESTA"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8; font.letterSpacing: 1.0 }
-                    Text {
-                        Layout.fillWidth: true; elide: Text.ElideRight
-                        text: voiceCtrl.lastReply || "—"
-                        color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 10
-                    }
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: "Ejemplos instantáneos: «abre la calculadora», «abre Strawberry», «detener», «cierra Strawberry», «brillo al 70», «modo enfoque», «qué hora es». Cualquier otra consulta se envía a AGY y se lee al responder."
-                color: Theme.textMuted
-                font.family: Theme.fontBody
-                font.pixelSize: 10
-            }
-
-            Item { Layout.fillHeight: true }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                Rectangle {
-                    Layout.fillWidth: true; implicitHeight: 32; radius: 0
-                    color: Theme.voidBg; border.width: 1; border.color: simInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
-                    TextInput {
-                        id: simInput
-                        anchors.fill: parent; anchors.margins: 8
-                        color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 10
-                        verticalAlignment: TextInput.AlignVCenter; clip: true
-                        Keys.onReturnPressed: {
-                            if (simInput.text.trim()) {
-                                voiceCtrl.simulateCommand(simInput.text)
-                                simInput.text = ""
-                            }
-                        }
-                        Text {
-                            anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                            visible: !simInput.text && !simInput.activeFocus
-                            text: "> Simular orden de voz (Enter)..."
-                            color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 10
-                        }
-                    }
-                }
-                ActionButton {
-                    text: "Probar"
-                    accent: Theme.jadeGlow
-                    active: true
-                    invertedActive: true
-                    implicitWidth: 72
-                    implicitHeight: 32
-                    fontSize: 9
-                    onClicked: {
-                        if (simInput.text.trim()) {
-                            voiceCtrl.simulateCommand(simInput.text)
-                            simInput.text = ""
-                        }
-                    }
                 }
             }
         }

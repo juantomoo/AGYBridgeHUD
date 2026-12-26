@@ -1,11 +1,14 @@
 import QtQuick
 import "../theme"
 
-// Sharp brutalist Silo/3BP tactile button with optional inverted active state.
+// Sharp brutalist Silo/3BP tactile button with optional vector icon & inverted active state.
 Rectangle {
     id: root
     property string text: ""
     property string badge: ""
+    property string iconName: ""
+    property int iconSize: 14
+    property bool iconOnly: false
     property color accent: Theme.jadeGlow
     property bool active: false
     property bool danger: false
@@ -16,11 +19,17 @@ Rectangle {
     signal clicked()
 
     implicitHeight: 32
-    implicitWidth: Math.max(76, labelRow.implicitWidth + 22)
+    implicitWidth: iconOnly ? 32 : Math.max(64, labelRow.implicitWidth + 22)
     radius: 1
     opacity: muted ? 0.40 : 1.0
 
     readonly property color effectiveAccent: danger ? Theme.err : Theme.calmAccent(accent)
+    readonly property color contentColor: {
+        if (invertedActive && active) return Theme.textInvert
+        if (danger) return Theme.errBright
+        if (active) return Theme.textBright
+        return Theme.textSoft
+    }
 
     color: {
         if (invertedActive && active) return Theme.text
@@ -40,7 +49,6 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: 110 } }
     Behavior on border.color { ColorAnimation { duration: 110 } }
 
-    // Left edge precision stripe on active non-inverted buttons
     Rectangle {
         visible: root.active && !root.invertedActive
         anchors.left: parent.left
@@ -53,10 +61,22 @@ Rectangle {
     Row {
         id: labelRow
         anchors.centerIn: parent
-        spacing: 6
+        spacing: root.iconOnly ? 0 : 6
+
+        HudIcon {
+            visible: root.iconName.length > 0
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.iconName
+            width: root.iconSize
+            height: root.iconSize
+            color: (root.invertedActive && root.active)
+                   ? Theme.textInvert
+                   : ((root.active || root.danger) ? root.effectiveAccent : (mouse.containsMouse ? Theme.textBright : Theme.textMuted))
+        }
 
         Text {
-            visible: root.badge.length > 0
+            visible: !root.iconOnly && root.badge.length > 0 && root.iconName.length === 0
+            anchors.verticalCenter: parent.verticalCenter
             text: root.badge
             color: (root.invertedActive && root.active) ? Theme.textInvert : root.effectiveAccent
             font.family: Theme.fontMono
@@ -65,17 +85,14 @@ Rectangle {
         }
 
         Text {
+            visible: !root.iconOnly && root.text.length > 0
+            anchors.verticalCenter: parent.verticalCenter
             text: root.text
-            color: {
-                if (root.invertedActive && root.active) return Theme.textInvert
-                if (root.danger) return Theme.errBright
-                if (root.active) return Theme.textBright
-                return Theme.textSoft
-            }
+            color: root.contentColor
             font.family: Theme.fontDisplay
             font.pixelSize: root.fontSize
             font.weight: (root.active || root.danger) ? Font.DemiBold : Font.Medium
-            font.letterSpacing: 0.5
+            font.letterSpacing: 0.6
         }
     }
 

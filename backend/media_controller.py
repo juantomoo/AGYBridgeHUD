@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import threading
+import time
 
 from PyQt6.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
@@ -15,6 +17,12 @@ except ImportError:  # pragma: no cover
 
 
 _VOL_RE = re.compile(r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?")
+_DEDICATED_PLAYERS = (
+    "strawberry", "vlc", "elisa", "rhythmbox", "spotify",
+    "amberol", "audacious", "clementine", "deadbeef", "mpv",
+    "cmus", "haruna", "lollypop",
+)
+_BROWSER_PLAYERS = ("chromium", "chrome", "firefox", "brave", "vivaldi", "edge")
 
 
 class MediaController(QObject):
@@ -114,6 +122,28 @@ class MediaController(QObject):
     @pyqtProperty(bool, notify=audioChanged)
     def micMuted(self) -> bool:
         return self._mic_muted
+
+    @staticmethod
+    def _is_dedicated_player(bus_name: str) -> bool:
+        low = bus_name.lower()
+        return any(p in low for p in _DEDICATED_PLAYERS)
+
+    @staticmethod
+    def _is_browser_player(bus_name: str) -> bool:
+        low = bus_name.lower()
+        return any(b in low for b in _BROWSER_PLAYERS)
+
+    @classmethod
+    def _player_rank(cls, player: dict) -> tuple[int, int]:
+        """Higher rank wins when auto-selecting an MPRIS player."""
+        status = player.get("status", "Stopped")
+        bus_name = str(player.get("busName", ""))
+        dedicated = 2 if cls._is_dedicated_player(bus_name) else (0 if cls._is_browser_player(bus_name) else 1)
+        if status == "Playing":
+            return (30 + dedicated, 1)
+        if status == "Paused":
+            return (20 + dedicated, 1)
+        return (10 + dedicated, 1)
 
     @staticmethod
     def _pretty_player_name(bus_name: str) -> str:
@@ -217,12 +247,13 @@ class MediaController(QObject):
             return
 
         selected = next((p for p in found if p["busName"] == self._active_bus_name), None)
+        best = max(found, key=self._player_rank)
         if selected is None:
-            selected = next((p for p in found if p["status"] == "Playing"), found[0])
-        elif selected["status"] != "Playing":
-            playing = next((p for p in found if p["status"] == "Playing"), None)
-            if playing is not None:
-                selected = playing
+            selected = best
+        elif self._player_rank(best) > self._player_rank(selected):
+            # Prefer active/paused dedicated music players (e.g. Strawberry) over stopped browsers (Chromium).
+            if best["status"] == "Playing" or (self._is_browser_player(selected["busName"]) and selected["status"] != "Playing"):
+                selected = best
 
         changed = (
             found != self._players
@@ -283,6 +314,91 @@ class MediaController(QObject):
     @pyqtSlot()
     def playPause(self) -> None:
         self._mpris_call("PlayPause")
+
+    def _call_bus_method(self, bus_name: str, method: str) -> bool:
+        if not self._bus or not bus_name:
+            return False
+        try:
+            obj = self._bus.get_object(bus_name, "/org/mpris/MediaPlayer2")
+            player = dbus.Interface(obj, "org.mpris.MediaPlayer2.Player")
+            getattr(player, method)()
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _is_proc_running(name: str) -> bool:
+        try:
+            res = subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1.0, check=False)
+            return res.returncode == 0
+        except Exception:
+            return False
+
+    def playMusic(self) -> tuple[bool, str]:
+        """Reliably starts music playback, preferring dedicated players over idle browsers."""
+        self._refresh_mpris()
+        candidates = sorted(self._players, key=self._player_rank, reverse=True)
+        for p in candidates:
+            if p["status"] == "Playing":
+                return True, f"Ya está sonando {p['label']}."
+
+        # Prefer dedicated players (Strawberry, VLC, etc.) over idle Chromium/Firefox tabs.
+        dedicated = [p for p in candidates if self._is_dedicated_player(p["busName"])]
+        if dedicated:
+            target = dedicated[0]
+            if self._call_bus_method(target["busName"], "Play"):
+                self._active_bus_name = target["busName"]
+                QTimer.singleShot(350, self._refresh_mpris)
+                # Verify if Strawberry actually started playing; fallback to CLI flag if needed.
+                if "strawberry" in target["busName"].lower() and shutil.which("strawberry"):
+                    time.sleep(0.25)
+                    self._refresh_mpris()
+                    if self._status != "Playing":
+                        subprocess.Popen(["strawberry", "--play"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                        QTimer.singleShot(600, self._refresh_mpris)
+                return True, f"Reproduciendo en {target['label']}."
+
+        # If Strawberry is running (just launched) or installed and no dedicated MPRIS player answered:
+        if shutil.which("strawberry") and self._is_proc_running("strawberry"):
+            subprocess.Popen(["strawberry", "--play"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            QTimer.singleShot(700, self._refresh_mpris)
+            return True, "Reproduciendo en Strawberry."
+
+        if candidates:
+            target = candidates[0]
+            if not self._is_browser_player(target["busName"]) or target["status"] == "Paused":
+                if self._call_bus_method(target["busName"], "Play"):
+                    self._active_bus_name = target["busName"]
+                    QTimer.singleShot(350, self._refresh_mpris)
+                    return True, f"Reproduciendo en {target['label']}."
+
+        if shutil.which("strawberry"):
+            spawn_cmd = ["systemd-run", "--user", "--collect", "--quiet", "--", "strawberry", "--play"] if shutil.which("systemd-run") else ["strawberry", "--play"]
+            subprocess.Popen(spawn_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            QTimer.singleShot(1400, self._refresh_mpris)
+            return True, "Abriendo y reproduciendo en Strawberry."
+
+        return False, "No hay reproductor de música activo."
+
+    def pauseMusic(self) -> tuple[bool, str]:
+        """Pauses any currently playing MPRIS player immediately."""
+        self._refresh_mpris()
+        playing = [p for p in self._players if p["status"] == "Playing"]
+        if not playing:
+            if shutil.which("strawberry") and self._is_proc_running("strawberry"):
+                subprocess.Popen(["strawberry", "--pause"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                return True, "Reproducción en pausa."
+            return False, "No hay música reproduciéndose."
+        ok_any = False
+        labels = []
+        for p in playing:
+            if self._call_bus_method(p["busName"], "Pause"):
+                ok_any = True
+                labels.append(p["label"])
+        QTimer.singleShot(250, self._refresh_mpris)
+        if ok_any:
+            return True, f"Música en pausa ({', '.join(labels)})."
+        return False, "No se pudo pausar el reproductor."
 
     @pyqtSlot()
     def nextTrack(self) -> None:

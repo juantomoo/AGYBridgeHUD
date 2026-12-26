@@ -12,14 +12,14 @@ cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Name=AGY Bridge HUD
 GenericName=Puente de Mando IA
-Comment=Panel sci-fi en Qt/QML para controlar Antigravity 2.0, AGY CLI, multimedia y telemetría del PC
+Comment=Panel sci-fi GothZen en Qt/QML para controlar Antigravity 2.0, AGY CLI, voz Xisqua, apps, multimedia y telemetría del PC
 Exec="$PROJECT_DIR/run.sh" --toggle
 Icon=utilities-system-monitor
 Terminal=false
 Type=Application
 Categories=System;Monitor;
 StartupWMClass=agy-bridge-hud
-Keywords=antigravity;agy;hud;dashboard;monitor;media;
+Keywords=antigravity;agy;hud;dashboard;monitor;media;xisqua;voice;launcher;gothzen;
 EOF
 
 if command -v update-desktop-database >/dev/null 2>&1; then

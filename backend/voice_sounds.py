@@ -17,6 +17,9 @@ from pathlib import Path
 SOUNDS_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "sounds"
 TTS_MODELS_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "tts_models"
 TTS_CACHE_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "tts_cache"
+VOSK_MODELS_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "models"
+WHISPER_MODELS_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "whisper_models"
+CAPTURES_DIR = Path.home() / ".local" / "share" / "agy-bridge-hud" / "captures"
 DEFAULT_TTS_VOICE = "piper:es_MX-laura-high"
 SAMPLE_RATE = 22050
 
@@ -240,6 +243,156 @@ def _run_managed_proc(cmd: list[str], gen: int, timeout: float = 25.0) -> None:
         with _speak_lock:
             if _active_proc is proc:
                 _active_proc = None
+
+
+def stop_speaking() -> bool:
+    """Immediately stops active TTS playback (supports barge-in and manual silence)."""
+    global _speak_gen, _active_proc
+    with _speak_lock:
+        _speak_gen += 1
+        prev = _active_proc
+        _active_proc = None
+    if prev is not None and prev.poll() is None:
+        try:
+            prev.terminate()
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def _dir_size_bytes(path: Path) -> tuple[int, int]:
+    """Returns (total_bytes, file_count) under path, ignoring missing entries."""
+    if not path.exists():
+        return 0, 0
+    total = 0
+    count = 0
+    try:
+        for item in path.rglob("*"):
+            if item.is_file() and not item.is_symlink():
+                try:
+                    total += item.stat().st_size
+                    count += 1
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return total, count
+
+
+def get_storage_stats(active_whisper_model: str = "small") -> dict:
+    """Summarizes disk footprint of voice models, TTS cache, and captures."""
+    vosk_b, _ = _dir_size_bytes(VOSK_MODELS_DIR)
+    tts_m_b, tts_m_n = _dir_size_bytes(TTS_MODELS_DIR)
+    tts_c_b, tts_c_n = _dir_size_bytes(TTS_CACHE_DIR)
+    cap_b, cap_n = _dir_size_bytes(CAPTURES_DIR)
+
+    whisper_models: list[dict] = []
+    whisper_total = 0
+    active_needle = f"faster-whisper-{(active_whisper_model or 'small').strip().lower()}"
+    if WHISPER_MODELS_DIR.is_dir():
+        for child in sorted(WHISPER_MODELS_DIR.iterdir()):
+            if child.is_dir() and child.name.startswith("models--"):
+                sz, _ = _dir_size_bytes(child)
+                whisper_total += sz
+                is_active = active_needle in child.name.lower()
+                whisper_models.append({
+                    "name": child.name,
+                    "label": child.name.replace("models--Systran--", "").replace("models--", ""),
+                    "mb": round(sz / (1024 * 1024), 1),
+                    "active": is_active,
+                })
+        # Also include shared blobs directory if HuggingFace cache stores real payloads there.
+        blobs_dir = WHISPER_MODELS_DIR / "blobs"
+        if blobs_dir.is_dir():
+            blobs_b, _ = _dir_size_bytes(blobs_dir)
+            whisper_total += blobs_b
+
+    unused_whisper = [m for m in whisper_models if not m["active"]]
+    return {
+        "voskMb": round(vosk_b / (1024 * 1024), 1),
+        "ttsModelsMb": round(tts_m_b / (1024 * 1024), 1),
+        "ttsModelsCount": tts_m_n,
+        "ttsCacheMb": round(tts_c_b / (1024 * 1024), 1),
+        "ttsCacheFiles": tts_c_n,
+        "capturesMb": round(cap_b / (1024 * 1024), 1),
+        "capturesFiles": cap_n,
+        "whisperMb": round(whisper_total / (1024 * 1024), 1),
+        "whisperModels": whisper_models,
+        "unusedWhisperCount": len(unused_whisper),
+        "totalMb": round((vosk_b + tts_m_b + tts_c_b + cap_b + whisper_total) / (1024 * 1024), 1),
+    }
+
+
+def clear_tts_cache() -> tuple[int, float]:
+    """Removes cached synthesized Piper WAV files. Returns (deleted_files, freed_mb)."""
+    deleted = 0
+    freed = 0
+    if not TTS_CACHE_DIR.is_dir():
+        return 0, 0.0
+    base = TTS_CACHE_DIR.resolve()
+    for wav in list(base.glob("*.wav")):
+        try:
+            if wav.resolve().parent == base:
+                freed += wav.stat().st_size
+                wav.unlink()
+                deleted += 1
+        except OSError:
+            continue
+    return deleted, round(freed / (1024 * 1024), 1)
+
+
+def delete_unused_whisper_models(active_whisper_model: str = "small") -> tuple[int, float]:
+    """Deletes unused Whisper model directories strictly inside WHISPER_MODELS_DIR."""
+    if not WHISPER_MODELS_DIR.is_dir():
+        return 0, 0.0
+    root = WHISPER_MODELS_DIR.resolve()
+    active_needle = f"faster-whisper-{(active_whisper_model or 'small').strip().lower()}"
+    deleted = 0
+    freed = 0
+    for child in list(root.iterdir()):
+        if not child.is_dir() or not child.name.startswith("models--"):
+            continue
+        if active_needle in child.name.lower():
+            continue
+        resolved = child.resolve()
+        if resolved.parent != root:
+            continue
+        # Remove referenced blobs in cache if exclusively linked under snapshots.
+        referenced_blobs: set[Path] = set()
+        for entry in resolved.rglob("*"):
+            if entry.is_symlink():
+                try:
+                    target = entry.resolve()
+                    if target.is_file() and str(target).startswith(str(root / "blobs")):
+                        referenced_blobs.add(target)
+                except OSError:
+                    continue
+        sz, _ = _dir_size_bytes(resolved)
+        try:
+            shutil.rmtree(resolved)
+            deleted += 1
+            freed += sz
+        except OSError:
+            continue
+        # Check whether any remaining model still links each blob.
+        still_used: set[Path] = set()
+        for other in root.iterdir():
+            if other.is_dir() and other.name.startswith("models--"):
+                for entry in other.rglob("*"):
+                    if entry.is_symlink():
+                        try:
+                            still_used.add(entry.resolve())
+                        except OSError:
+                            continue
+        for blob in referenced_blobs - still_used:
+            try:
+                if blob.is_file() and blob.parent == (root / "blobs"):
+                    freed += blob.stat().st_size
+                    blob.unlink()
+            except OSError:
+                continue
+    return deleted, round(freed / (1024 * 1024), 1)
 
 
 def speak_text(

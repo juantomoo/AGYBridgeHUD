@@ -1,4 +1,4 @@
-# AGY Bridge HUD — Puente de Mando (V4.2)
+# AGY Bridge HUD — Puente de Mando (V4.3)
 
 Panel de control autónomo e **independiente** en **PyQt6 + QML** para Linux / KDE Plasma (Wayland). Diseñado con la paleta del tema **GothZen** fusionada con estética sci-fi de consola técnica (*3 Body Problem · Basement Lab* y *Silo S3 · Lookdev*): esquinas `0px`, marcos finos (`hairline`), bloques activos invertidos, iconografía vectorial monocroma y tooltips contextuales (`HudTip`) en toda la interfaz.
 
@@ -14,7 +14,7 @@ Todas las vistas usan **`FocusStage`** (carga perezosa vía `Loader`): solo el m
 
 | Atajo | Código y Vista | Módulos enfocados |
 | --- | --- | --- |
-| `Ctrl+1` | **`CR-01` PUENTE** | `01-A Telemetría` (CPU, RAM, disco, batería/AC, temperaturas `hwmon`, alertas proactivas y controles PC/misión) · `01-B Favoritas` (apps fijadas en `config/apps.json` con íconos GothZen) · `01-C Todas` (catálogo completo `.desktop` categorizado, búsqueda instantánea y fijado con `★`) |
+| `Ctrl+1` | **`CR-01` PUENTE** | `01-A Telemetría` (CPU, RAM, disco, batería/AC, temperaturas `hwmon`, alertas proactivas y controles PC/misión) · `01-B Favoritas` (apps fijadas en `config/apps.json` con íconos GothZen) · `01-C Todas` (catálogo completo `.desktop` categorizado, búsqueda instantánea y fijado con `★`) · `01-D Misiones` (editor visual de `config/missions.json`, `AUTO-ECO` batería baja y autostart KDE) · `01-E KDE` (Spectacle captura→Consola AGY, escritorios virtuales KWin y KDE Connect) |
 | `Ctrl+2` | **`AG-02` AGY BRIDGE** | `02-A Núcleo` (cuota semanal, cuenta activa, Antigravity 2.0 y órdenes rápidas) · `02-B Consola` (streaming `stream-json` con scroll pegado al final y guardia crítica) · `02-C Config` (modelo↔esfuerzo, modo, permisos `ADMIN`/`SANDBOX`/`SEGURO`, agente, proyecto, workspace y `--resume`) · `02-D MCP` (enable/disable real de servidores MCP) · `02-E Plugins` (`agy plugin list --json` y toggle) · `02-F Convs` (retomar, compactar, eliminar) · `02-G Infra` (servidor AGY compartido, daemon `remote-control`, AGY Hub `:4400`, Agent View y agentes registrados) |
 | `Ctrl+3` | **`SY-03` SISTEMA** | `03-A Histórico` (curvas en vivo de CPU, RAM y red) · `03-B Térmico & Núcleos` (sensores `hwmon` y carga por hilo) · `03-C Procesos` (principales procesos por RAM con `SIGTERM` seguro y confirmación crítica para PIDs ≤ 1000 o daemons esenciales) |
 | `Ctrl+4` | **`DB-04` DEBUG** | `04-A Flujo en Vivo` (`DebugBus` con filtros por nivel/texto) · `04-B Herramientas` (auto-test, Hot-Reload QML seguro con validación previa, Auto-Reload, snapshot PNG y atajos CLI) |
@@ -30,7 +30,14 @@ Todas las vistas usan **`FocusStage`** (carga perezosa vía `Loader`): solo el m
   - `piper:es_MX-laura-high` — Laura (MX)
   - `piper:es_MX-claude-high` — Claude (MX)
   - `piper:es_AR-daniela-high` — Daniela (AR)
-- **Enrutamiento híbrido:** las órdenes locales (abrir/cerrar apps desacopladas con `systemd-run --user --collect`, música Strawberry/MPRIS, volumen, brillo, Wi-Fi, Bluetooth, modos de misión, cambiar pestaña) se ejecutan al instante sin gastar cuota; las consultas abiertas u órdenes complejas se envían a AGY y su respuesta también se lee en voz alta.
+- **Enrutamiento híbrido:** las órdenes locales (abrir/cerrar **cualquier app `.desktop` instalada**, música Strawberry/MPRIS, volumen, brillo, Wi-Fi, Bluetooth, modos de misión, escritorios KWin, captura→análisis, hora/fecha/disco/batería/clima de ciudad predeterminada, cambiar pestaña) se ejecutan al instante sin gastar cuota; las consultas abiertas u órdenes complejas se envían a AGY y su respuesta también se lee en voz alta.
+- **Modo *warm* + seguimiento + *barge-in*:** Whisper se mantiene en RAM durante `whisperKeepAliveSec` (180 s por defecto) antes de descargarse automáticamente; incluye ventana de seguimiento sin repetir wake (`followUpSec`), interrupción manual/acústica opcional (`bargeInEnabled`) y limpieza de caché TTS / modelos Whisper inactivos desde `05-B`.
+
+---
+
+## Paleta de comandos (`Ctrl+K`)
+
+Búsqueda unificada estilo KRunner GothZen sobre vistas/módulos, modos de misión, acciones rápidas (incluidas capturas Spectacle y escritorios KWin), aplicaciones favoritas, catálogo completo `.desktop` y envío directo de órdenes a `AG-02 · 02-B Consola`.
 
 ---
 
@@ -79,8 +86,10 @@ Con el HUD en ejecución puedes controlarlo y depurarlo desde cualquier terminal
 ./run.sh ctl device wifi on|off | bt on|off | brightness 75 | power balanced | mission enfoque | refresh
 ./run.sh ctl media play|pause|next|prev|stop|cycle|mute|mic-mute|vol 60|mic 80
 ./run.sh ctl app list | launch <id_o_binario>
-./run.sh ctl voice status|on|off|trigger|chime
+./run.sh ctl voice status|on|off|trigger|chime|stop-speaking|storage|clear-cache|clear-whisper
 ./run.sh ctl voice say "abre strawberry"
+./run.sh ctl kde status|refresh|desktop-next|desktop-prev|show-desktop|capture [region|active|fullscreen] [--analyze]
+./run.sh ctl palette
 ```
 
 ---
@@ -133,7 +142,8 @@ agy-bridge-hud/
 │   ├── agy_bridge.py            # Fachada unificada de AGY hacia QML/IPC
 │   ├── app_launcher.py          # Favoritas + escáner completo .desktop categorizado y búsqueda
 │   ├── icon_provider.py         # Proveedor image://sysicon/... con caché y tema GothZen -> breeze-dark
-│   ├── device_control.py        # Wi-Fi, Bluetooth, brillo/PowerDevil, portapapeles, misiones y alertas
+│   ├── kde_integration.py       # Spectacle captura->AGY, escritorios KWin Wayland y KDE Connect
+│   ├── device_control.py        # Wi-Fi, Bluetooth, brillo/PowerDevil, portapapeles, editor misiones y automatizaciones
 │   ├── media_controller.py      # MPRIS D-Bus (ranking de reproductores dedicados) + PipeWire wpctl async
 │   ├── system_monitor.py        # Telemetría CPU/RAM/disco/batería/red/hwmon/procesos
 │   ├── debug_bus.py             # Ring buffer, contador QML/runtime y log rotativo (logs/bridge.log)
@@ -149,6 +159,7 @@ agy-bridge-hud/
     │   ├── ActionButton.qml     # Botón táctico con icono vectorial y HudTip
     │   ├── ArcGauge.qml         # Dial segmentado tipo criogenia
     │   ├── FocusStage.qml       # Contenedor central dinámico con Loader perezoso y pestañas compactas
+    │   ├── CommandPalette.qml   # Paleta rápida Ctrl+K estilo KRunner GothZen
     │   ├── HexCluster.qml       # Clúster hexagonal de nodos de telemetría
     │   ├── HudIcon.qml          # Iconografía vectorial monocroma sin emojis
     │   ├── HudPanel.qml         # Marco fino estilo Silo/3BP con tooltip en cabecera
@@ -173,6 +184,7 @@ agy-bridge-hud/
 - Verificación rápida sin abrir ventana:
 
 ```bash
-python3 -m py_compile main.py ctl.py backend/*.py
+python3 -m py_compile main.py ctl.py backend/*.py tests/*.py
+python3 -m unittest discover -s tests -v
 ./run.sh ctl selftest
 ```

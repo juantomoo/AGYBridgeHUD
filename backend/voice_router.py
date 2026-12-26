@@ -66,7 +66,9 @@ def phonetic_key(word: str) -> str:
         return ""
     w = w.replace("sh", "s").replace("ch", "s").replace("x", "s").replace("z", "s")
     w = re.sub(r"c([ei])", r"s\1", w)
-    w = w.replace("qu", "k").replace("k", "k").replace("c", "k")
+    # Preserve 'u' in 'qua/quo' (e.g., Xisqua == Shiscua == siskua) while collapsing 'que/qui'.
+    w = re.sub(r"qu([ei])", r"k\1", w)
+    w = w.replace("qu", "ku").replace("c", "k")
     w = w.replace("v", "b").replace("h", "")
     # Collapse repeated chars
     w = re.sub(r"(.)\1+", r"\1", w)
@@ -147,15 +149,15 @@ def detect_wake_word(
         if require_greeting and not has_greeting:
             continue
 
-        if _matches_target(tok):
-            trailing = " ".join(tokens[i + 1:]).strip()
-            return True, trailing
-
         if i + 1 < len(tokens):
             joined = tok + tokens[i + 1]
             if _matches_target(joined):
                 trailing = " ".join(tokens[i + 2:]).strip()
                 return True, trailing
+
+        if _matches_target(tok):
+            trailing = " ".join(tokens[i + 1:]).strip()
+            return True, trailing
 
     return False, ""
 
@@ -170,7 +172,75 @@ def _extract_percent(norm: str) -> int | None:
     return None
 
 
-def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
+_PROTECTED_CLOSE_BINS = {
+    "systemd", "kwin_wayland", "kwin_x11", "plasmashell", "dbus-daemon",
+    "dbus-broker", "sddm", "pipewire", "wireplumber", "networkmanager",
+    "powerdevil", "polkitd", "xdg-desktop-portal", "logind", "python",
+    "python3", "bash", "sh", "zsh", "konsole", "agy", "antigravity",
+    "antigravity2", "opencode", "ssh", "sshd", "sudo",
+}
+
+
+def _match_system_app(target_phrase: str, system_apps: list[dict] | None) -> dict | None:
+    """Matches a spoken Spanish app phrase against the full .desktop catalog."""
+    if not target_phrase or not system_apps:
+        return None
+    norm_t = normalize_text(target_phrase)
+    if len(norm_t) < 2:
+        return None
+
+    best_score = 0.0
+    best_app: dict | None = None
+    for app in system_apps:
+        name = normalize_text(str(app.get("name", "")))
+        desktop_id = normalize_text(str(app.get("desktopId", "")).replace(".", " ").replace("-", " ").replace("_", " "))
+        cmd = app.get("command") or []
+        exe = normalize_text(str(cmd[0]).rsplit("/", 1)[-1]) if cmd else ""
+        if not name:
+            continue
+
+        score = 0.0
+        if norm_t == name or (exe and norm_t == exe):
+            score = 1.0
+        elif name.startswith(norm_t) and len(norm_t) >= 3:
+            score = 0.92
+        elif re.search(rf"\b{re.escape(norm_t)}\b", name):
+            score = 0.88
+        elif exe and re.search(rf"\b{re.escape(norm_t)}\b", exe) and len(norm_t) >= 3:
+            score = 0.85
+        elif len(name) >= 4 and re.search(rf"\b{re.escape(name)}\b", norm_t):
+            score = 0.84
+        elif desktop_id and len(norm_t) >= 4 and re.search(rf"\b{re.escape(norm_t)}\b", desktop_id):
+            score = 0.78
+        else:
+            ratio = difflib.SequenceMatcher(None, norm_t, name).ratio()
+            if ratio >= 0.80:
+                score = max(0.78, ratio * 0.90)
+        if score > best_score:
+            best_score = score
+            best_app = app
+
+    return best_app if best_score >= 0.78 else None
+
+
+def _extract_city(raw_text: str, default_city: str = "") -> str:
+    """Extracts a city name after 'en <ciudad>' preserving original accents/capitalization."""
+    cleaned = re.sub(r"[?.!,;]+$", "", (raw_text or "").strip())
+    m = re.search(r"\b(?:en|de|para)\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s\-]{1,40})$", cleaned, re.IGNORECASE)
+    if m:
+        candidate = m.group(1).strip()
+        cand_norm = normalize_text(candidate)
+        if cand_norm not in ("conjunto", "general", "linea", "directo", "este momento", "mi ciudad", "casa", "aqui", "aca"):
+            return candidate
+    return (default_city or "").strip()
+
+
+def route_command(
+    transcript: str,
+    apps: list[dict] | None = None,
+    system_apps: list[dict] | None = None,
+    default_city: str = "",
+) -> dict:
     """Classifies a spoken command into a fast local action or an AGY agent prompt.
 
     Returns dict with keys: kind ('cancel'|'local'|'agy'), action, value, reply, prompt.
@@ -179,13 +249,21 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
     if not norm:
         return {"kind": "cancel", "reply": ""}
 
-    # Cancel / dismiss
-    if norm in ("cancela", "cancelar", "nada", "olvidalo", "no importa", "deja asi", "silencio", "gracias nada"):
-        return {"kind": "cancel", "reply": "Entendido."}
+    # Cancel / dismiss / stop speaking
+    if norm in ("cancela", "cancelar", "nada", "olvidalo", "no importa", "deja asi", "silencio", "callate", "basta", "gracias nada"):
+        return {"kind": "cancel", "reply": "Entendido." if norm not in ("silencio", "callate", "basta") else ""}
 
     # Stop active AGY agent
     if any(p in norm for p in ("deten el agente", "deten la tarea", "para la tarea", "para agy", "cancela la tarea", "parada de emergencia")):
         return {"kind": "local", "action": "agy_kill", "reply": "Deteniendo agente."}
+
+    # KWin desktop controls MUST precede generic media next/prev ('siguiente escritorio').
+    if re.search(r"\b(siguiente escritorio|escritorio siguiente|cambia de escritorio)\b", norm):
+        return {"kind": "local", "action": "kde_desktop_next", "reply": "Siguiente escritorio."}
+    if re.search(r"\b(escritorio anterior|regresa al escritorio)\b", norm):
+        return {"kind": "local", "action": "kde_desktop_prev", "reply": "Escritorio anterior."}
+    if re.search(r"\b(muestra el escritorio|minimiza todo)\b", norm):
+        return {"kind": "local", "action": "kde_show_desktop", "reply": "Mostrando escritorio."}
 
     # Media playback
     if re.search(r"\b(pausa|pausar|deten|detener|deten la musica|para la musica|para la reproduccion|detener musica|stop)\b", norm):
@@ -257,6 +335,8 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
     # System quick actions
     if re.search(r"\b(bloquea la pantalla|bloquear pantalla|bloquea el pc|bloquea el equipo)\b", norm):
         return {"kind": "local", "action": "sys_action", "value": "lock", "reply": "Bloqueando pantalla."}
+    if re.search(r"\b(analiza|revisa|mira)\s+(la\s+)?(pantalla|captura)\b", norm):
+        return {"kind": "local", "action": "kde_capture_analyze", "reply": "Capturando pantalla para analizarla."}
     if re.search(r"\b(captura de pantalla|toma una captura|toma captura|screenshot)\b", norm):
         return {"kind": "local", "action": "sys_action", "value": "screenshot", "reply": "Abriendo captura de pantalla."}
 
@@ -275,7 +355,7 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
         if re.search(rf"\b(abre|muestra|ve a|ir a)\s+(la\s+|el\s+)?{kw}\b", norm):
             return {"kind": "local", "action": "hud_tab", "value": tab_idx, "reply": f"Abriendo vista {kw}."}
 
-    # App closer (safe allowlisted GUI apps / music players)
+    # App closer (safe allowlisted GUI apps + non-critical .desktop catalog apps)
     m_close = re.match(r"^(cierra|cierre|ciera|sierra|si era|cerrar|termina|sal de)\s+(.+)$", norm)
     if m_close:
         close_phrase = m_close.group(2).strip()
@@ -283,8 +363,20 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
         for bin_name, (label, kw_list) in _CLOSEABLE_BINS.items():
             if any(kw == close_phrase or kw in close_phrase for kw in kw_list):
                 return {"kind": "local", "action": "close_bin", "value": bin_name, "reply": f"Cerrando {label}."}
+        matched_close = _match_system_app(close_phrase, system_apps)
+        if matched_close is not None:
+            cmd = matched_close.get("command") or []
+            exe = str(cmd[0]).rsplit("/", 1)[-1] if cmd else ""
+            if exe and exe.lower() not in _PROTECTED_CLOSE_BINS and exe.lower() not in ("flatpak", "env"):
+                return {
+                    "kind": "local",
+                    "action": "close_desktop",
+                    "value": exe,
+                    "label": str(matched_close.get("name", exe)),
+                    "reply": f"Cerrando {matched_close.get('name', exe)}.",
+                }
 
-    # App launcher (match apps.json dynamically + common Spanish aliases + KDE system apps)
+    # App launcher (KDE aliases + favorites apps.json + Spanish aliases + full .desktop catalog)
     m_open = re.match(r"^(abre|abril|abrir|habre|ejecuta|ejecutar|inicia|iniciar|lanza|lanzar)\s+(.+)$", norm)
     if m_open:
         target_phrase = m_open.group(2).strip()
@@ -299,21 +391,49 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
             app_name = normalize_text(str(app.get("name", "")))
             if not app.get("available", True):
                 continue
-            if app_name and (app_name in target_phrase or target_phrase in app_name):
+            if app_name and (app_name == target_phrase or app_name in target_phrase or (len(target_phrase) >= 4 and target_phrase in app_name)):
                 return {"kind": "local", "action": "launch_app", "value": app_id, "reply": f"Abriendo {app.get('name', app_id)}."}
         # Spanish aliases mapped to apps.json
         for app_id, kw_list in _APP_ALIASES.items():
             if any(kw in target_phrase for kw in kw_list):
                 return {"kind": "local", "action": "launch_app", "value": app_id, "reply": f"Abriendo {target_phrase}."}
+        # Full .desktop catalog match (130+ installed applications)
+        matched_sys = _match_system_app(target_phrase, system_apps)
+        if matched_sys is not None:
+            return {
+                "kind": "local",
+                "action": "launch_desktop",
+                "value": str(matched_sys.get("desktopId", "")),
+                "reply": f"Abriendo {matched_sys.get('name', target_phrase)}.",
+            }
 
-    # System status readout (instant, 0 quota) — skip when user asks a compound query (e.g. time + weather)
-    is_compound = bool(re.search(r"\b(clima|pronostico|temperatura|lluvia|noticias|busca|buscar|investiga|y el |y la |y dime|y como|y que)\b", norm))
+    # Instant local weather / time+weather queries (0 AGY quota)
+    wants_time = bool(re.search(r"\b(que hora es|dime la hora|hora actual|la actual)\b", norm))
+    wants_date = bool(re.search(r"\b(que dia es|que fecha es|fecha de hoy|dime la fecha)\b", norm))
+    wants_weather = bool(re.search(r"\b(clima|pronostico|que tiempo hace|tiempo en|temperatura en|va a llover)\b", norm))
+    if wants_weather and not re.search(r"\b(noticias|busca|buscar|investiga)\b", norm):
+        city = _extract_city(transcript, default_city=default_city)
+        return {
+            "kind": "local",
+            "action": "speak_weather",
+            "value": city,
+            "includeTime": wants_time,
+            "includeDate": wants_date,
+            "reply": "",
+        }
+
+    # System status readout (instant, 0 quota) — skip when user asks unrelated compound questions
+    is_compound = bool(re.search(r"\b(noticias|busca|buscar|investiga|y dime|y como|y que)\b", norm))
     if not is_compound:
-        if re.search(r"\b(cuanta bateria|estado de la bateria|como esta la bateria)\b", norm):
+        if re.search(r"\b(cuanta bateria|estado de la bateria|como esta la bateria|porcentaje de bateria)\b", norm):
             return {"kind": "local", "action": "speak_status", "value": "battery", "reply": ""}
-        if re.search(r"\b(como esta el sistema|como esta el pc|estado del pc|cuanta memoria|cuanto disco)\b", norm):
+        if re.search(r"\b(cuanto disco|espacio libre|espacio en disco|cuanto espacio)\b", norm):
+            return {"kind": "local", "action": "speak_status", "value": "disk", "reply": ""}
+        if re.search(r"\b(como esta el sistema|como esta el pc|estado del pc|cuanta memoria|cuanta ram)\b", norm):
             return {"kind": "local", "action": "speak_status", "value": "system", "reply": ""}
-        if re.search(r"\b(que hora es|dime la hora)\b", norm):
+        if wants_date:
+            return {"kind": "local", "action": "speak_status", "value": "date", "reply": ""}
+        if wants_time:
             return {"kind": "local", "action": "speak_status", "value": "time", "reply": ""}
         if re.search(r"\b(quien eres|como te llamas)\b", norm):
             return {"kind": "local", "action": "speak_status", "value": "identity", "reply": ""}

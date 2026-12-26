@@ -134,7 +134,8 @@ FocusStage {
                             implicitHeight: 36; fontSize: 10
                             onClicked: voiceCtrl.toggleListening()
                         }
-                        ActionButton { iconName: "voice"; text: "Hablar"; tip: "Activar escucha de comando ahora mismo (salta wake-word)."; accent: Theme.warn; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.triggerNow() }
+                        ActionButton { iconName: "voice"; text: "Hablar"; tip: "Activar escucha de comando ahora mismo (salta wake-word e interrumpe TTS)."; accent: Theme.warn; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.triggerNow() }
+                        ActionButton { iconName: "vol-mute"; text: "Callar"; tip: "Detener inmediatamente la lectura en voz alta (barge-in manual)."; accent: Theme.err; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.stopSpeaking() }
                         ActionButton { iconName: "music"; text: "Alerta"; tip: "Reproducir el tono de activación sintetizado."; accent: Theme.jadeGlow; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testChime() }
                         ActionButton { iconName: "vol"; text: "Probar voz"; tip: "Reproducir un saludo con la voz neural Piper seleccionada."; accent: Theme.sageMuted; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testSpeech() }
                     }
@@ -264,6 +265,77 @@ FocusStage {
                         }
                     }
                 }
+
+                Text { text: "CIUDAD CLIMA"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Rectangle {
+                        Layout.fillWidth: true; implicitHeight: 34; color: Theme.voidBg; border.width: 1; border.color: cityInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
+                        TextInput {
+                            id: cityInput; anchors.fill: parent; anchors.margins: 8; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; verticalAlignment: TextInput.AlignVCenter; clip: true; text: voiceCtrl.defaultCity
+                            Keys.onReturnPressed: voiceCtrl.setDefaultCity(cityInput.text)
+                            Text { anchors.fill: parent; visible: !cityInput.text && !cityInput.activeFocus; verticalAlignment: Text.AlignVCenter; text: "ej. Cúcuta, Bucaramanga, Bogotá..."; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 11 }
+                        }
+                    }
+                    ActionButton { text: "Fijar"; tip: "Guardar ciudad por defecto para consultas locales de clima sin gastar cuota AGY."; accent: Theme.jadeGlow; implicitWidth: 74; implicitHeight: 34; fontSize: 10; onClicked: voiceCtrl.setDefaultCity(cityInput.text) }
+                }
+
+                Text { text: "TTL WHISPER / SEGUIMIENTO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Text { text: "RAM " + voiceCtrl.whisperKeepAliveSec + "s"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 11; Layout.preferredWidth: 74 }
+                    Repeater {
+                        model: [{ label: "0s", v: 0 }, { label: "60s", v: 60 }, { label: "180s", v: 180 }, { label: "300s", v: 300 }]
+                        delegate: ActionButton {
+                            required property var modelData
+                            text: modelData.label; tip: "Mantener Whisper cargado en RAM durante " + modelData.label + " tras cada orden."
+                            active: voiceCtrl.whisperKeepAliveSec === modelData.v; accent: Theme.jadeGlow
+                            implicitWidth: 52; implicitHeight: 28; fontSize: 9
+                            onClicked: voiceCtrl.setWhisperKeepAliveSec(modelData.v)
+                        }
+                    }
+                    Item { Layout.preferredWidth: 10 }
+                    Text { text: "SEG. " + voiceCtrl.followUpSec + "s"; color: Theme.warn; font.family: Theme.fontMono; font.pixelSize: 11; Layout.preferredWidth: 68 }
+                    Repeater {
+                        model: [{ label: "0s", v: 0 }, { label: "6s", v: 6 }, { label: "10s", v: 10 }]
+                        delegate: ActionButton {
+                            required property var modelData
+                            text: modelData.label; tip: "Ventana de seguimiento sin repetir «Hola " + voiceCtrl.assistantName + "» tras una respuesta."
+                            active: voiceCtrl.followUpSec === modelData.v; accent: Theme.warn
+                            implicitWidth: 44; implicitHeight: 28; fontSize: 9
+                            onClicked: voiceCtrl.setFollowUpSec(modelData.v)
+                        }
+                    }
+                }
+
+                Text { text: "ALMACENAMIENTO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    Text {
+                        Layout.fillWidth: true; elide: Text.ElideRight
+                        text: "Total: " + (voiceCtrl.storageStats.totalMb || 0) + " MB  ·  Whisper: " + (voiceCtrl.storageStats.whisperMb || 0) + " MB  ·  Caché TTS: " + (voiceCtrl.storageStats.ttsCacheMb || 0) + " MB (" + (voiceCtrl.storageStats.ttsCacheFiles || 0) + ")"
+                        color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 10
+                    }
+                    ActionButton {
+                        iconName: "trash"; text: "Limpiar TTS"
+                        tip: "Eliminar audios sintetizados en caché (~/.local/share/agy-bridge-hud/tts_cache)."
+                        accent: Theme.warn; implicitHeight: 28; fontSize: 9
+                        onClicked: voiceCtrl.clearTtsCacheAction()
+                    }
+                    ActionButton {
+                        iconName: "trash"; text: "Whisper inactivos (" + (voiceCtrl.storageStats.unusedWhisperCount || 0) + ")"
+                        tip: "Borrar modelos Whisper descargados que no están en uso (conserva el modelo activo)."
+                        danger: (voiceCtrl.storageStats.unusedWhisperCount || 0) > 0
+                        muted: (voiceCtrl.storageStats.unusedWhisperCount || 0) === 0
+                        implicitHeight: 28; fontSize: 9
+                        onClicked: voiceCtrl.clearUnusedWhisperModelsAction()
+                    }
+                    ActionButton {
+                        iconName: "sync"; iconOnly: true; tip: "Recalcular espacio en disco."
+                        implicitWidth: 28; implicitHeight: 28
+                        onClicked: voiceCtrl.refreshStorageStats()
+                    }
+                }
             }
 
             Item { Layout.fillHeight: true }
@@ -271,26 +343,33 @@ FocusStage {
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
                 ActionButton {
-                    iconName: "music"; text: voiceCtrl.chimeEnabled ? "ALERTA SONORA: ON" : "ALERTA SONORA: OFF"
+                    iconName: "music"; text: voiceCtrl.chimeEnabled ? "ALERTA: ON" : "ALERTA: OFF"
                     tip: "Activar o silenciar los sonidos cortos de activación, confirmación y cancelación."
                     accent: voiceCtrl.chimeEnabled ? Theme.ok : Theme.textDim; active: voiceCtrl.chimeEnabled
                     implicitHeight: 36; fontSize: 10
                     onClicked: voiceCtrl.setChimeEnabled(!voiceCtrl.chimeEnabled)
                 }
                 ActionButton {
-                    iconName: "vol"; text: voiceCtrl.speakReplies ? "RESPUESTA EN VOZ: ON" : "RESPUESTA EN VOZ: OFF"
+                    iconName: "vol"; text: voiceCtrl.speakReplies ? "RESPUESTA VOZ: ON" : "RESPUESTA VOZ: OFF"
                     tip: "Leer en voz alta las confirmaciones locales y las respuestas finales de AGY."
                     accent: voiceCtrl.speakReplies ? Theme.jadeGlow : Theme.textDim; active: voiceCtrl.speakReplies
                     implicitHeight: 36; fontSize: 10
                     onClicked: voiceCtrl.setSpeakReplies(!voiceCtrl.speakReplies)
                 }
+                ActionButton {
+                    iconName: "mic"; text: voiceCtrl.bargeInEnabled ? "BARGE-IN: ON" : "BARGE-IN: OFF"
+                    tip: "Permitir interrumpir a " + voiceCtrl.assistantName + " al hablar fuerte mientras responde (recomendado con audífonos)."
+                    accent: voiceCtrl.bargeInEnabled ? Theme.warn : Theme.textDim; active: voiceCtrl.bargeInEnabled
+                    implicitHeight: 36; fontSize: 10
+                    onClicked: voiceCtrl.setBargeInEnabled(!voiceCtrl.bargeInEnabled)
+                }
                 Item { Layout.fillWidth: true }
                 ActionButton {
                     iconName: "check"; text: "Guardar cambios"
-                    tip: "Guardar nombre, pronunciación y frases wake en config/voice.json y recargar el worker."
+                    tip: "Guardar nombre, pronunciación, ciudad y frases wake en config/voice.json."
                     accent: Theme.jadeGlow; active: true; invertedActive: true
                     implicitWidth: 164; implicitHeight: 36; fontSize: 11
-                    onClicked: voiceCtrl.saveVoiceSettings(nameInput.text, pronInput.text, phrasesInput.text)
+                    onClicked: { voiceCtrl.setDefaultCity(cityInput.text); voiceCtrl.saveVoiceSettings(nameInput.text, pronInput.text, phrasesInput.text) }
                 }
             }
         }

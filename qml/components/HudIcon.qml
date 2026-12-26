@@ -302,6 +302,18 @@ Canvas {
             ctx.arc(13, 12, 7, 0.35 * Math.PI, 1.65 * Math.PI)
             ctx.quadraticCurveTo(10, 12, 13 + 7 * Math.cos(0.35 * Math.PI), 12 + 7 * Math.sin(0.35 * Math.PI))
             ctx.stroke()
+        } else if (n === "plus") {
+            ctx.beginPath()
+            ctx.moveTo(12, 5); ctx.lineTo(12, 19)
+            ctx.moveTo(5, 12); ctx.lineTo(19, 12)
+            ctx.stroke()
+        } else if (n === "power") {
+            ctx.beginPath()
+            ctx.arc(12, 13, 7.2, -Math.PI * 0.3, Math.PI * 1.3)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(12, 3.5); ctx.lineTo(12, 11.5)
+            ctx.stroke()
         } else {
             ctx.strokeRect(6, 6, 12, 12)
         }

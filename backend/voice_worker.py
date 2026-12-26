@@ -56,39 +56,79 @@ def calc_rms(raw: bytes) -> int:
     return int(np.sqrt(np.mean(arr.astype(np.float32) ** 2)))
 
 
-def transcribe_whisper(raw_pcm: bytes, model_name: str, initial_prompt: str) -> str:
-    """One-shot local faster-whisper transcription directly from raw s16le PCM (frees RAM afterward)."""
-    if len(raw_pcm) < SAMPLE_RATE:  # < 0.5 s audio
-        return ""
-    if not WHISPER_DIR.is_dir():
-        return ""
-    wm = None
-    try:
-        from faster_whisper import WhisperModel
+class _WhisperCache:
+    """Keeps faster-whisper warm in RAM for a configurable TTL, then frees it automatically."""
 
-        audio = np.frombuffer(raw_pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        wm = WhisperModel(
-            model_name,
-            device="cpu",
-            compute_type="int8",
-            download_root=str(WHISPER_DIR),
-            cpu_threads=4,
-            local_files_only=True,
-        )
-        segs, _ = wm.transcribe(
-            audio,
-            language="es",
-            beam_size=1,
-            initial_prompt=initial_prompt or None,
-            condition_on_previous_text=False,
-        )
-        return " ".join(s.text.strip() for s in segs).strip()
-    except Exception:
-        return ""
-    finally:
-        if wm is not None:
-            del wm
-        gc.collect()
+    def __init__(self, keep_alive_sec: float = 180.0) -> None:
+        self._lock = threading.Lock()
+        self._model = None
+        self._model_name = ""
+        self._last_used = 0.0
+        self._keep_alive_sec = max(0.0, float(keep_alive_sec))
+
+    def set_ttl(self, sec: float) -> None:
+        with self._lock:
+            self._keep_alive_sec = max(0.0, float(sec))
+
+    def transcribe(self, raw_pcm: bytes, model_name: str, initial_prompt: str) -> str:
+        if len(raw_pcm) < SAMPLE_RATE or not WHISPER_DIR.is_dir():
+            return ""
+        try:
+            with self._lock:
+                if self._model is None or self._model_name != model_name:
+                    from faster_whisper import WhisperModel
+
+                    self._model = None
+                    gc.collect()
+                    self._model = WhisperModel(
+                        model_name,
+                        device="cpu",
+                        compute_type="int8",
+                        download_root=str(WHISPER_DIR),
+                        cpu_threads=4,
+                        local_files_only=True,
+                    )
+                    self._model_name = model_name
+                wm = self._model
+                self._last_used = time.monotonic()
+
+                audio = np.frombuffer(raw_pcm, dtype=np.int16).astype(np.float32) / 32768.0
+                segs, _ = wm.transcribe(
+                    audio,
+                    language="es",
+                    beam_size=1,
+                    initial_prompt=initial_prompt or None,
+                    condition_on_previous_text=False,
+                )
+                text = " ".join(s.text.strip() for s in segs).strip()
+                self._last_used = time.monotonic()
+                if self._keep_alive_sec <= 0.0:
+                    self._model = None
+                    self._model_name = ""
+                    gc.collect()
+                return text
+        except Exception:
+            return ""
+
+    def evict_if_idle(self) -> bool:
+        with self._lock:
+            if self._model is None or self._keep_alive_sec <= 0.0:
+                return False
+            if (time.monotonic() - self._last_used) >= self._keep_alive_sec:
+                self._model = None
+                self._model_name = ""
+                gc.collect()
+                return True
+            return False
+
+    def clear(self) -> None:
+        with self._lock:
+            self._model = None
+            self._model_name = ""
+            gc.collect()
+
+
+_whisper_cache = _WhisperCache()
 
 
 def main() -> int:
@@ -103,6 +143,9 @@ def main() -> int:
     command_engine = str(cfg.get("commandEngine", "whisper")).lower()
     whisper_model = str(cfg.get("whisperModel", "small"))
     whisper_prompt = str(cfg.get("whisperPrompt", ""))
+    whisper_keep_alive = float(cfg.get("whisperKeepAliveSec", 180.0))
+    barge_in_enabled = bool(cfg.get("bargeInEnabled", False))
+    _whisper_cache.set_ttl(whisper_keep_alive)
 
     if not os.path.isdir(model_path):
         emit({"event": "error", "message": f"Modelo Vosk no encontrado en {model_path}"})
@@ -171,11 +214,15 @@ def main() -> int:
     awake_pre: deque[bytes] = deque(maxlen=4)  # 400ms pre-roll inside awake mode
     awake_pcm: list[bytes] = []
     in_speech = False
+    is_followup = False
+    followup_wait_sec = 5.5
+    barge_streak = 0
     last_speech_ts = 0.0
     awake_start_ts = 0.0
     ignore_until_ts = 0.0
     last_partial = ""
     last_level_ts = 0.0
+    last_evict_ts = 0.0
     wake_active_until = 0.0
     emit_lock = threading.Lock()
     result_q: queue.Queue[str] = queue.Queue()
@@ -186,28 +233,33 @@ def main() -> int:
 
     safe_emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
 
-    def enter_awake(reason: str) -> None:
-        nonlocal mode, in_speech, last_speech_ts, awake_start_ts, ignore_until_ts, last_partial
+    def enter_awake(reason: str, quiet: bool = False, wait_sec: float = 5.5) -> None:
+        nonlocal mode, in_speech, is_followup, followup_wait_sec, barge_streak, last_speech_ts, awake_start_ts, ignore_until_ts, last_partial
         mode = "awake"
         in_speech = False
+        is_followup = quiet
+        followup_wait_sec = max(2.5, float(wait_sec))
+        barge_streak = 0
         now = time.monotonic()
         awake_start_ts = now
         last_speech_ts = now
-        # Brief guard prevents the activation chime from entering command transcription.
-        ignore_until_ts = now + 0.45
+        # Brief guard prevents activation chime / speaker tail from entering transcription.
+        ignore_until_ts = now + (0.25 if quiet else 0.45)
         last_partial = ""
         awake_pre.clear()
         awake_pcm.clear()
         cmd_rec.Reset()
         wake_rec.Reset()
-        safe_emit({"event": "wake", "matched": reason})
-        safe_emit({"event": "state", "state": "awake", "detail": "Te escucho..."})
+        if not quiet:
+            safe_emit({"event": "wake", "matched": reason})
+        safe_emit({"event": "state", "state": "awake", "detail": "Seguimiento activo..." if quiet else "Te escucho..."})
 
-    def _emit_final_command(text: str) -> None:
-        nonlocal mode, in_speech, last_partial, ignore_until_ts
+    def _emit_final_command(text: str, silent_if_empty: bool = False) -> None:
+        nonlocal mode, in_speech, is_followup, last_partial, ignore_until_ts
         clean = (text or "").strip()
         mode = "idle"
         in_speech = False
+        is_followup = False
         last_partial = ""
         pre_roll.clear()
         awake_pre.clear()
@@ -215,25 +267,30 @@ def main() -> int:
         wake_rec.Reset()
         cmd_rec.Reset()
         ignore_until_ts = time.monotonic() + 0.35
-        safe_emit({"event": "command", "text": clean})
+        if clean or not silent_if_empty:
+            safe_emit({"event": "command", "text": clean})
         safe_emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
 
     def finish_awake(vosk_text: str) -> None:
         nonlocal mode
         raw_audio = b"".join(awake_pcm)
+        was_followup = is_followup
         awake_pcm.clear()
         awake_pre.clear()
+        if was_followup and len(raw_audio) < SAMPLE_RATE and not (vosk_text or "").strip():
+            _emit_final_command("", silent_if_empty=True)
+            return
         if command_engine == "whisper" and raw_audio and len(raw_audio) >= SAMPLE_RATE and WHISPER_DIR.is_dir():
             mode = "transcribing"
             safe_emit({"event": "state", "state": "processing", "detail": "Transcribiendo con precisión..."})
 
             def _worker(pcm: bytes, fallback: str) -> None:
-                txt = transcribe_whisper(pcm, whisper_model, whisper_prompt)
+                txt = _whisper_cache.transcribe(pcm, whisper_model, whisper_prompt)
                 result_q.put(txt or fallback)
 
             threading.Thread(target=_worker, args=(raw_audio, vosk_text), daemon=True).start()
             return
-        _emit_final_command(vosk_text)
+        _emit_final_command(vosk_text, silent_if_empty=was_followup)
 
     try:
         stdout = rec_proc.stdout
@@ -248,15 +305,22 @@ def main() -> int:
                     break
                 if c == "trigger":
                     enter_awake("manual")
+                elif c == "followup":
+                    wait_s = float(msg.get("sec", 6.0))
+                    enter_awake("followup", quiet=True, wait_sec=wait_s)
                 elif c == "pause":
                     mode = "paused"
+                    barge_streak = 0
                     emit({"event": "state", "state": "speaking", "detail": "Respondiendo..."})
                 elif c == "resume":
                     if mode == "paused":
                         mode = "idle"
+                        barge_streak = 0
                         wake_rec.Reset()
                         ignore_until_ts = time.monotonic() + 0.4
                         emit({"event": "state", "state": "listening", "detail": f"Esperando «Hola {assistant_name}»"})
+                elif c == "evict_whisper":
+                    _whisper_cache.clear()
                 elif c == "config":
                     if "vadThreshold" in msg:
                         vad_threshold = max(80, int(msg["vadThreshold"]))
@@ -264,6 +328,10 @@ def main() -> int:
                         silence_timeout = max(0.7, float(msg["silenceTimeoutSec"]))
                     if "commandMaxSec" in msg:
                         command_max_sec = max(4.0, float(msg["commandMaxSec"]))
+                    if "whisperKeepAliveSec" in msg:
+                        _whisper_cache.set_ttl(float(msg["whisperKeepAliveSec"]))
+                    if "bargeInEnabled" in msg:
+                        barge_in_enabled = bool(msg["bargeInEnabled"])
                     if "assistantName" in msg:
                         assistant_name = str(msg["assistantName"])
                     if "wakePhrases" in msg:
@@ -294,7 +362,24 @@ def main() -> int:
                 last_level_ts = now
                 safe_emit({"event": "level", "rms": rms})
 
-            if mode in ("paused", "transcribing") or now < ignore_until_ts:
+            if now - last_evict_ts >= 15.0:
+                last_evict_ts = now
+                if _whisper_cache.evict_if_idle():
+                    safe_emit({"event": "whisper_evicted"})
+
+            if mode == "paused":
+                if barge_in_enabled and rms >= max(vad_threshold * 3, 950):
+                    barge_streak += 1
+                    if barge_streak >= 3:
+                        barge_streak = 0
+                        safe_emit({"event": "barge_in"})
+                        enter_awake("barge_in", quiet=True, wait_sec=5.5)
+                        awake_pre.append(chunk)
+                else:
+                    barge_streak = 0
+                continue
+
+            if mode == "transcribing" or now < ignore_until_ts:
                 continue
 
             if mode == "idle":
@@ -358,11 +443,12 @@ def main() -> int:
                 if mode == "awake":
                     elapsed = now - awake_start_ts
                     silence_dur = now - last_speech_ts
-                    if elapsed >= command_max_sec or (in_speech and silence_dur >= silence_timeout) or (not in_speech and elapsed >= 5.5):
+                    if elapsed >= command_max_sec or (in_speech and silence_dur >= silence_timeout) or (not in_speech and elapsed >= followup_wait_sec):
                         final_txt = json.loads(cmd_rec.FinalResult()).get("text", "").strip()
                         finish_awake(final_txt or last_partial)
 
     finally:
+        _whisper_cache.clear()
         try:
             rec_proc.terminate()
             rec_proc.wait(timeout=1.5)

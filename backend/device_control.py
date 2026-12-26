@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -57,6 +58,12 @@ class DeviceControl(QObject):
         self._power_choices: list[str] = ["power-saver", "balanced", "performance"]
         self._active_mission: str = "normal"
         self._missions: list[dict] = []
+        self._automations: dict = {
+            "lowBatteryAutoEco": False,
+            "lowBatteryThreshold": 20,
+        }
+        self._auto_eco_triggered: bool = False
+        self._autostart_path: Path = Path.home() / ".config" / "autostart" / "agy-bridge-hud.desktop"
         self._alerts: list[dict] = []
         self._last_alert_notify: dict[str, float] = {}
         self._clipboard_preview: str = ""
@@ -122,6 +129,18 @@ class DeviceControl(QObject):
     @pyqtProperty("QVariantList", notify=missionsChanged)
     def missions(self) -> list[dict]:
         return self._missions
+
+    @pyqtProperty(bool, notify=missionsChanged)
+    def lowBatteryAutoEco(self) -> bool:
+        return bool(self._automations.get("lowBatteryAutoEco", False))
+
+    @pyqtProperty(int, notify=missionsChanged)
+    def lowBatteryThreshold(self) -> int:
+        return int(self._automations.get("lowBatteryThreshold", 20))
+
+    @pyqtProperty(bool, notify=stateChanged)
+    def autostartEnabled(self) -> bool:
+        return self._autostart_path.is_file()
 
     @pyqtProperty("QVariantList", notify=alertsChanged)
     def alerts(self) -> list[dict]:
@@ -373,16 +392,140 @@ class DeviceControl(QObject):
         if shutil.which("notify-send"):
             self._run(["notify-send", "-a", "AGY Bridge HUD", title, body], timeout=2.0)
 
-    # ---------- Mission Modes ----------
+    # ---------- Mission Modes & Automations ----------
+    def _write_missions_file(self) -> bool:
+        try:
+            self._missions_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {"missions": self._missions, "automations": self._automations}
+            self._missions_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            return True
+        except OSError as exc:
+            self._debug.log("ERROR", "MISSION", f"Error guardando missions.json: {exc}")
+            self.notice.emit("error", f"No se pudo guardar missions.json: {exc}")
+            return False
+
     @pyqtSlot()
     def reloadMissions(self) -> None:
         try:
             raw = json.loads(self._missions_path.read_text(encoding="utf-8"))
             self._missions = list(raw.get("missions", []))
+            if isinstance(raw.get("automations"), dict):
+                self._automations.update(raw["automations"])
         except Exception as exc:
             self._missions = []
             self._debug.log("ERROR", "MISSION", f"Error leyendo missions.json: {exc}")
         self.missionsChanged.emit()
+
+    @pyqtSlot("QVariantMap", result=bool)
+    def saveMission(self, mission_data: dict) -> bool:
+        """Creates or updates a mission mode in config/missions.json."""
+        name = str(mission_data.get("name", "")).strip()
+        if not name:
+            self.notice.emit("warn", "El nombre de la misión es obligatorio")
+            return False
+        raw_id = str(mission_data.get("id", "")).strip().lower()
+        mid = re.sub(r"[^a-z0-9_-]+", "_", raw_id or name.lower()).strip("_") or "mision"
+        entry: dict = {
+            "id": mid,
+            "name": name[:28],
+            "subtitle": str(mission_data.get("subtitle", "")).strip()[:40],
+            "accent": str(mission_data.get("accent", "#64B496")).strip() or "#64B496",
+        }
+        pp = str(mission_data.get("powerProfile", "")).strip()
+        if pp in ("power-saver", "balanced", "performance"):
+            entry["powerProfile"] = pp
+        br = mission_data.get("brightness")
+        if br is not None and str(br).strip() != "":
+            try:
+                entry["brightness"] = max(10, min(100, int(br)))
+            except (TypeError, ValueError):
+                pass
+        vol = mission_data.get("volume")
+        if vol is not None and str(vol).strip() != "":
+            try:
+                entry["volume"] = max(0, min(100, int(vol)))
+            except (TypeError, ValueError):
+                pass
+        if mission_data.get("pauseMedia"):
+            entry["pauseMedia"] = True
+        if "muteSpeaker" in mission_data and mission_data["muteSpeaker"] is not None:
+            entry["muteSpeaker"] = bool(mission_data["muteSpeaker"])
+        if "muteMic" in mission_data and mission_data["muteMic"] is not None:
+            entry["muteMic"] = bool(mission_data["muteMic"])
+        apps_raw = mission_data.get("launchApps", [])
+        if isinstance(apps_raw, str):
+            apps_list = [a.strip() for a in apps_raw.split(",") if a.strip()]
+        else:
+            apps_list = [str(a).strip() for a in (apps_raw or []) if str(a).strip()]
+        if apps_list:
+            entry["launchApps"] = apps_list
+
+        idx = next((i for i, m in enumerate(self._missions) if m.get("id") == mid), -1)
+        if idx >= 0:
+            self._missions[idx] = entry
+            msg = f"Misión actualizada: {entry['name']}"
+        else:
+            self._missions.append(entry)
+            msg = f"Misión creada: {entry['name']}"
+        ok = self._write_missions_file()
+        if ok:
+            self.missionsChanged.emit()
+            self._debug.log("OK", "MISSION", msg)
+            self.notice.emit("ok", msg)
+        return ok
+
+    @pyqtSlot(str, result=bool)
+    def deleteMission(self, mission_id: str) -> bool:
+        mid = (mission_id or "").strip()
+        if not mid:
+            return False
+        before = len(self._missions)
+        self._missions = [m for m in self._missions if m.get("id") != mid]
+        if len(self._missions) == before:
+            return False
+        if self._active_mission == mid:
+            self._active_mission = self._missions[0]["id"] if self._missions else "custom"
+        ok = self._write_missions_file()
+        if ok:
+            self.missionsChanged.emit()
+            self.notice.emit("ok", f"Misión eliminada: {mid}")
+        return ok
+
+    @pyqtSlot(bool, int)
+    def setLowBatteryAutomation(self, enabled: bool, threshold: int) -> None:
+        self._automations["lowBatteryAutoEco"] = bool(enabled)
+        self._automations["lowBatteryThreshold"] = max(5, min(50, int(threshold)))
+        self._auto_eco_triggered = False
+        if self._write_missions_file():
+            self.missionsChanged.emit()
+            self.notice.emit("ok", f"Auto-ECO batería baja: {'ON' if enabled else 'OFF'} (≤ {self._automations['lowBatteryThreshold']}%)")
+
+    @pyqtSlot(bool)
+    def setAutostartEnabled(self, enabled: bool) -> None:
+        try:
+            if enabled:
+                project_dir = self._missions_path.resolve().parent.parent
+                run_sh = project_dir / "run.sh"
+                self._autostart_path.parent.mkdir(parents=True, exist_ok=True)
+                content = (
+                    "[Desktop Entry]\n"
+                    "Name=AGY Bridge HUD\n"
+                    "GenericName=Puente de Mando IA\n"
+                    f"Exec=\"{run_sh}\"\n"
+                    "Icon=utilities-system-monitor\n"
+                    "Terminal=false\n"
+                    "Type=Application\n"
+                    "X-KDE-AutostartPhase=2\n"
+                )
+                self._autostart_path.write_text(content, encoding="utf-8")
+                self.notice.emit("ok", "Inicio automático KDE activado")
+            else:
+                if self._autostart_path.exists():
+                    self._autostart_path.unlink()
+                self.notice.emit("ok", "Inicio automático KDE desactivado")
+            self.stateChanged.emit()
+        except OSError as exc:
+            self.notice.emit("error", f"Autostart: {exc}")
 
     @pyqtSlot(str)
     def activateMission(self, mission_id: str) -> None:
@@ -435,6 +578,23 @@ class DeviceControl(QObject):
                 "level": "warn",
                 "text": f"Batería baja: {int(self._sys_mon.batteryPercent)}%",
             })
+
+        # Optional battery-low -> ECO automation
+        bp = self._sys_mon.batteryPercent
+        if bp >= 0:
+            thr = int(self._automations.get("lowBatteryThreshold", 20))
+            if self._sys_mon.batteryPlugged or bp > thr + 5:
+                self._auto_eco_triggered = False
+            elif (
+                self._automations.get("lowBatteryAutoEco", False)
+                and not self._auto_eco_triggered
+                and bp <= thr
+                and self._power_profile != "power-saver"
+            ):
+                self._auto_eco_triggered = True
+                self.setPowerProfile("power-saver", from_mission=True)
+                self._debug.log("INFO", "AUTO", f"Batería {int(bp)}% ≤ {thr}% -> perfil ECO automático")
+                self.notify("AGY Bridge HUD", f"Batería {int(bp)}% — perfil ECO activado automáticamente")
 
         now = time.monotonic()
         for alert in found:

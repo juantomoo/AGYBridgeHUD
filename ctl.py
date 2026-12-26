@@ -91,7 +91,9 @@ def main(argv: list[str]) -> int:
             "  mcp [list | toggle <name> <on|off>]\n"
             "  media <play|pause|next|prev|stop|cycle|mute|mic-mute|vol N|mic N>\n"
             "  device <wifi on|off | bt on|off | brightness N | power PROFILE | mission ID | refresh>\n"
-            "  voice <status|on|off|trigger|chime|say TEXTO...>\n"
+            "  voice <status|on|off|trigger|chime|stop-speaking|storage|clear-cache|clear-whisper|say TEXTO...>\n"
+            "  kde <status|refresh|desktop-next|desktop-prev|show-desktop|capture [region|active|fullscreen]>\n"
+            "  palette                         Abre o cierra la paleta Ctrl+K\n"
             "  app <list|launch ID_O_BINARIO>"
         )
         return 0
@@ -101,7 +103,7 @@ def main(argv: list[str]) -> int:
 
     if cmd in (
         "ping", "status", "selftest", "show", "hide", "toggle", "quit", "reload",
-        "clear-logs", "clipboard", "agy-new", "agy-kill", "agy-plugins", "agy-convs",
+        "clear-logs", "clipboard", "palette", "agy-new", "agy-kill", "agy-plugins", "agy-convs",
         "agy-compact", "agy-hub", "agy-agentview",
     ):
         return _print(send_cmd({"cmd": cmd}, timeout_ms=10000 if cmd == "selftest" else 5000))
@@ -176,6 +178,15 @@ def main(argv: list[str]) -> int:
         payload = {"cmd": "voice", "action": action}
         if action == "say" and len(args) >= 2:
             payload["text"] = " ".join(args[1:])
+        return _print(send_cmd(payload, timeout_ms=8000))
+
+    if cmd == "kde":
+        action = args[0] if args else "status"
+        payload = {"cmd": "kde", "action": action}
+        if action == "capture" and len(args) >= 2:
+            payload["mode"] = args[1]
+        if action == "capture" and "--analyze" in args:
+            payload["analyze"] = True
         return _print(send_cmd(payload, timeout_ms=8000))
 
     if cmd == "app":

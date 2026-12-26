@@ -2,6 +2,15 @@
 
 Resumen de evolución de **AGY Bridge HUD** basado en el historial Git del repositorio.
 
+## V4.3 — Paleta `Ctrl+K`, Xisqua ampliado, editor de misiones e integración KDE
+- **Xisqua (`#1`, `#2`, `#3`, `#7`, `#11`):** enrutamiento dinámico para abrir/cerrar apps del catálogo completo `.desktop` (con protección de procesos críticos), caché *warm* de `faster-whisper` con TTL (`whisperKeepAliveSec`), consultas locales instantáneas sin cuota (`hora`, `fecha`, `disco`, `batería`, `clima` con `defaultCity`), ventana de seguimiento sin wake word (`followUpSec`), `barge-in` manual y acústico opcional (`bargeInEnabled`), y limpieza de caché TTS / modelos Whisper inactivos desde `05-B`.
+- **Paleta de comandos (`#5`):** `qml/components/CommandPalette.qml` accesible con `Ctrl+K` o botón `⌘K`.
+- **Misiones y automatizaciones (`#6`):** nuevo módulo `01-D Misiones` con editor visual de `config/missions.json`, `AUTO-ECO` por batería baja y toggle de autostart KDE.
+- **KDE Plasma nativo (`#8`):** `backend/kde_integration.py` y módulo `01-E KDE` (Spectacle captura→`02-B Consola`, escritorios virtuales KWin y KDE Connect).
+- **Cierre limpio (`#4`):** teardown ordenado del motor QML en `main.py` (`0` avisos `TypeError: Cannot read property ... of null` al cerrar).
+- **Pruebas unitarias (`#9`):** suite en `tests/` (`unittest`, compatible con `pytest`) con 14 tests cubriendo `voice_router`, `agy_runner`, `app_launcher`, `kde_integration` y limpieza de caché.
+- *Omitida según solicitud:* sincronización automática de `Theme.qml` con `GothZen.colors` (`#10`).
+
 ## V4.2 — Unificación `AG-02` y Tooltips GothZen (`bff0c1c`)
 - Se unificaron `01-B Núcleo IA`, `CO-02 Consola` y `MC-03 MCP/Remoto` en un único sector **`AG-02 AGY BRIDGE`** con 7 módulos (`02-A Núcleo`, `02-B Consola`, `02-C Config`, `02-D MCP`, `02-E Plugins`, `02-F Convs`, `02-G Infra`).
 - Se simplificó el riel superior a 5 sectores (`CR-01`, `AG-02`, `SY-03`, `DB-04`, `VZ-05`) con `Ctrl+1` a `Ctrl+5`.

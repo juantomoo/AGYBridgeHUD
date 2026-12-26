@@ -72,7 +72,9 @@ ColumnLayout {
         modules: [
             { code: "01-A", title: "Telemetría", icon: "cpu",       metric: Math.round(sysMon.cpuPercent) + "%", accent: Theme.jadeGlow, comp: compTelemetry, tip: "01-A Telemetría: diales principales de CPU, RAM, disco y batería/AC con históricos y temperaturas hwmon." },
             { code: "01-B", title: "Favoritas",  icon: "star-fill", metric: String(appLauncher.favoriteCount), accent: Theme.warn, comp: compFavorites, tip: "01-B Favoritas: accesos rápidos fijados en config/apps.json con íconos del sistema." },
-            { code: "01-C", title: "Todas",      icon: "apps",      metric: String(appLauncher.systemAppsCount), accent: Theme.jadeSoft, comp: compAllApps, tip: "01-C Todas: catálogo completo de aplicaciones instaladas con categorías, búsqueda rápida y fijado con ★." }
+            { code: "01-C", title: "Todas",      icon: "apps",      metric: String(appLauncher.systemAppsCount), accent: Theme.jadeSoft, comp: compAllApps, tip: "01-C Todas: catálogo completo de aplicaciones instaladas con categorías, búsqueda rápida y fijado con ★." },
+            { code: "01-D", title: "Misiones",   icon: "focus",     metric: String(deviceCtrl.missions.length), accent: Theme.ok, comp: compMissions, tip: "01-D Misiones: editor visual de config/missions.json y automatizaciones locales (ECO batería baja, autostart KDE)." },
+            { code: "01-E", title: "KDE",        icon: "camera",    metric: "D" + kdeCtrl.desktopCurrent + "/" + kdeCtrl.desktopCount, accent: Theme.sageMuted, comp: compKde, tip: "01-E KDE: Spectacle (captura → Consola AGY), escritorios virtuales KWin Wayland y KDE Connect." }
         ]
     }
 
@@ -484,6 +486,294 @@ ColumnLayout {
                                 HudTip {
                                     visible: starMouse.containsMouse
                                     text: modelData.isFavorite ? "Quitar «" + modelData.name + "» de Favoritas." : "Fijar «" + modelData.name + "» en Favoritas (01-B)."
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- 01-D: Visual Mission Modes Editor & Automations ----------
+    Component {
+        id: compMissions
+        HudPanel {
+            id: mPanel
+            code: "01-D"
+            title: "Modos de Misión & Automatizaciones"
+            subtitle: "config/missions.json · " + deviceCtrl.missions.length + " modos"
+            tip: "01-D Misiones: crea, edita o elimina modos de entorno y configura reglas automáticas locales."
+            accent: Theme.ok
+            pad: 14
+
+            property string editId: ""
+            property string editPower: "balanced"
+            property bool editPause: false
+            property bool editMuteMic: false
+            property bool editMuteSpk: false
+
+            function loadMission(m) {
+                if (!m) {
+                    editId = ""; mName.text = ""; mSub.text = ""; mAccent.text = "#64B496"
+                    editPower = "balanced"; mBright.text = "75"; mVol.text = ""
+                    editPause = false; editMuteMic = false; editMuteSpk = false; mApps.text = ""
+                    return
+                }
+                editId = m.id || ""
+                mName.text = m.name || ""
+                mSub.text = m.subtitle || ""
+                mAccent.text = m.accent || "#64B496"
+                editPower = m.powerProfile || "balanced"
+                mBright.text = (m.brightness !== undefined) ? String(m.brightness) : ""
+                mVol.text = (m.volume !== undefined) ? String(m.volume) : ""
+                editPause = Boolean(m.pauseMedia)
+                editMuteMic = Boolean(m.muteMic)
+                editMuteSpk = Boolean(m.muteSpeaker)
+                mApps.text = (m.launchApps || []).join(", ")
+            }
+
+            RowLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 14
+
+                // Left list + automations
+                ColumnLayout {
+                    Layout.preferredWidth: 300; Layout.fillHeight: true; spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "MODOS GUARDADOS"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.weight: Font.DemiBold; font.letterSpacing: 1.2 }
+                        Item { Layout.fillWidth: true }
+                        ActionButton { iconName: "plus"; text: "Nuevo"; tip: "Limpiar el formulario para crear un nuevo modo."; accent: Theme.ok; implicitHeight: 24; fontSize: 9; onClicked: mPanel.loadMission(null) }
+                    }
+                    ListView {
+                        Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
+                        model: deviceCtrl.missions
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool isSel: mPanel.editId === modelData.id
+                            readonly property color mCol: Theme.calmAccent(modelData.accent || "#64B496")
+                            width: ListView.view.width; height: 50
+                            color: isSel ? Theme.surfaceAlt : Theme.voidBg
+                            border.width: 1; border.color: isSel ? mCol : Theme.border
+                            Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 3; color: mCol }
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8; spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 1
+                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name + (deviceCtrl.activeMission === modelData.id ? "  ●" : ""); color: Theme.textBright; font.family: Theme.fontDisplay; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    Text { Layout.fillWidth: true; elide: Text.ElideRight; text: (modelData.subtitle || modelData.id) + (modelData.powerProfile ? " · " + modelData.powerProfile : ""); color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                                }
+                                ActionButton { iconName: "play"; iconOnly: true; iconSize: 12; tip: "Activar modo «" + modelData.name + "» ahora."; accent: mCol; implicitWidth: 26; implicitHeight: 26; onClicked: deviceCtrl.activateMission(modelData.id) }
+                            }
+                            MouseArea { anchors.fill: parent; anchors.rightMargin: 36; cursorShape: Qt.PointingHandCursor; onClicked: mPanel.loadMission(modelData) }
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderStrong }
+                    Text { text: "AUTOMATIZACIONES"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.weight: Font.DemiBold; font.letterSpacing: 1.2 }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        ActionButton {
+                            Layout.fillWidth: true; iconName: "eco"
+                            text: deviceCtrl.lowBatteryAutoEco ? "AUTO-ECO ≤" + deviceCtrl.lowBatteryThreshold + "%: ON" : "AUTO-ECO: OFF"
+                            tip: "Cambiar automáticamente a perfil ECO cuando la batería baje del umbral sin cargador."
+                            accent: deviceCtrl.lowBatteryAutoEco ? Theme.ok : Theme.textDim
+                            active: deviceCtrl.lowBatteryAutoEco
+                            implicitHeight: 30; fontSize: 9
+                            onClicked: deviceCtrl.setLowBatteryAutomation(!deviceCtrl.lowBatteryAutoEco, deviceCtrl.lowBatteryThreshold)
+                        }
+                        ActionButton {
+                            text: "-5"; tip: "Bajar umbral de batería."; implicitWidth: 32; implicitHeight: 30; fontSize: 9
+                            onClicked: deviceCtrl.setLowBatteryAutomation(deviceCtrl.lowBatteryAutoEco, deviceCtrl.lowBatteryThreshold - 5)
+                        }
+                        ActionButton {
+                            text: "+5"; tip: "Subir umbral de batería."; implicitWidth: 32; implicitHeight: 30; fontSize: 9
+                            onClicked: deviceCtrl.setLowBatteryAutomation(deviceCtrl.lowBatteryAutoEco, deviceCtrl.lowBatteryThreshold + 5)
+                        }
+                    }
+                    ActionButton {
+                        Layout.fillWidth: true; iconName: "power"
+                        text: deviceCtrl.autostartEnabled ? "AUTOSTART SESIÓN KDE: ON" : "AUTOSTART SESIÓN KDE: OFF"
+                        tip: "Crear o quitar ~/.config/autostart/agy-bridge-hud.desktop para iniciar el HUD al entrar a Plasma."
+                        accent: deviceCtrl.autostartEnabled ? Theme.jadeGlow : Theme.textDim
+                        active: deviceCtrl.autostartEnabled
+                        implicitHeight: 30; fontSize: 9
+                        onClicked: deviceCtrl.setAutostartEnabled(!deviceCtrl.autostartEnabled)
+                    }
+                }
+
+                Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.border }
+
+                // Right mission editor form
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
+                    Text { text: mPanel.editId ? ("EDITANDO: " + mPanel.editId.toUpperCase()) : "NUEVO MODO DE MISIÓN"; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 11; font.weight: Font.Bold }
+                    GridLayout {
+                        Layout.fillWidth: true; columns: 2; rowSpacing: 10; columnSpacing: 14
+                        Text { text: "NOMBRE"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.letterSpacing: 1.0 }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 32; color: Theme.voidBg; border.width: 1; border.color: mName.activeFocus ? Theme.jadeGlow : Theme.borderStrong; TextInput { id: mName; anchors.fill: parent; anchors.margins: 8; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 11; verticalAlignment: TextInput.AlignVCenter; clip: true } }
+
+                        Text { text: "SUBTÍTULO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.letterSpacing: 1.0 }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 32; color: Theme.voidBg; border.width: 1; border.color: mSub.activeFocus ? Theme.jadeGlow : Theme.borderStrong; TextInput { id: mSub; anchors.fill: parent; anchors.margins: 8; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 11; verticalAlignment: TextInput.AlignVCenter; clip: true } }
+
+                        Text { text: "ENERGÍA"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.letterSpacing: 1.0 }
+                        RowLayout {
+                            spacing: 6
+                            Repeater {
+                                model: ["power-saver", "balanced", "performance"]
+                                delegate: ActionButton {
+                                    required property string modelData
+                                    text: modelData === "power-saver" ? "ECO" : (modelData === "balanced" ? "BAL" : "MAX")
+                                    tip: "Perfil PowerDevil al activar este modo."
+                                    accent: modelData === "power-saver" ? Theme.ok : (modelData === "balanced" ? Theme.jadeGlow : Theme.warn)
+                                    active: mPanel.editPower === modelData; invertedActive: mPanel.editPower === modelData
+                                    implicitWidth: 68; implicitHeight: 30; fontSize: 10
+                                    onClicked: mPanel.editPower = modelData
+                                }
+                            }
+                            Rectangle { Layout.preferredWidth: 84; implicitHeight: 30; color: Theme.voidBg; border.width: 1; border.color: mAccent.activeFocus ? Theme.jadeGlow : Theme.borderStrong; TextInput { id: mAccent; anchors.fill: parent; anchors.margins: 6; text: "#64B496"; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 10; verticalAlignment: TextInput.AlignVCenter; clip: true } }
+                        }
+
+                        Text { text: "BRILLO / VOL"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.letterSpacing: 1.0 }
+                        RowLayout {
+                            spacing: 8
+                            Rectangle { Layout.preferredWidth: 90; implicitHeight: 32; color: Theme.voidBg; border.width: 1; border.color: mBright.activeFocus ? Theme.jadeGlow : Theme.borderStrong; TextInput { id: mBright; anchors.fill: parent; anchors.margins: 8; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 11; verticalAlignment: TextInput.AlignVCenter; Text { anchors.fill: parent; visible: !mBright.text; verticalAlignment: Text.AlignVCenter; text: "10-100"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 10 } } }
+                            Text { text: "% brillo"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                            Rectangle { Layout.preferredWidth: 90; implicitHeight: 32; color: Theme.voidBg; border.width: 1; border.color: mVol.activeFocus ? Theme.jadeGlow : Theme.borderStrong; TextInput { id: mVol; anchors.fill: parent; anchors.margins: 8; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 11; verticalAlignment: TextInput.AlignVCenter; Text { anchors.fill: parent; visible: !mVol.text; verticalAlignment: Text.AlignVCenter; text: "0-100"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 10 } } }
+                            Text { text: "% vol (opcional)"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                        }
+
+                        Text { text: "AUDIO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.letterSpacing: 1.0 }
+                        RowLayout {
+                            spacing: 6
+                            ActionButton { text: mPanel.editPause ? "PAUSAR: SÍ" : "PAUSAR: NO"; tip: "Pausar reproducción multimedia al activar la misión."; active: mPanel.editPause; accent: Theme.warn; implicitHeight: 30; fontSize: 9; onClicked: mPanel.editPause = !mPanel.editPause }
+                            ActionButton { text: mPanel.editMuteMic ? "MIC MUTE: SÍ" : "MIC MUTE: NO"; tip: "Silenciar micrófono al activar la misión."; active: mPanel.editMuteMic; accent: Theme.warn; implicitHeight: 30; fontSize: 9; onClicked: mPanel.editMuteMic = !mPanel.editMuteMic }
+                            ActionButton { text: mPanel.editMuteSpk ? "AUDIO MUTE: SÍ" : "AUDIO MUTE: NO"; tip: "Silenciar altavoces al activar la misión."; active: mPanel.editMuteSpk; accent: Theme.err; implicitHeight: 30; fontSize: 9; onClicked: mPanel.editMuteSpk = !mPanel.editMuteSpk }
+                        }
+
+                        Text { text: "APPS (IDs CSV)"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 10; font.letterSpacing: 1.0 }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 32; color: Theme.voidBg; border.width: 1; border.color: mApps.activeFocus ? Theme.jadeGlow : Theme.borderStrong; TextInput { id: mApps; anchors.fill: parent; anchors.margins: 8; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 11; verticalAlignment: TextInput.AlignVCenter; clip: true; Text { anchors.fill: parent; visible: !mApps.text; verticalAlignment: Text.AlignVCenter; text: "ej. vscode, obsidian"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 10 } } }
+                    }
+
+                    Item { Layout.fillHeight: true }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        ActionButton {
+                            visible: mPanel.editId !== ""
+                            iconName: "trash"; text: "Eliminar"
+                            tip: "Eliminar definitivamente este modo de config/missions.json."
+                            danger: true; implicitHeight: 34; fontSize: 10
+                            onClicked: { if (deviceCtrl.deleteMission(mPanel.editId)) mPanel.loadMission(null) }
+                        }
+                        Item { Layout.fillWidth: true }
+                        ActionButton {
+                            iconName: "check"; text: "Guardar misión"
+                            tip: "Guardar los cambios en config/missions.json."
+                            accent: Theme.jadeGlow; active: true; invertedActive: true
+                            implicitWidth: 150; implicitHeight: 34; fontSize: 10
+                            onClicked: {
+                                var ok = deviceCtrl.saveMission({
+                                    id: mPanel.editId,
+                                    name: mName.text,
+                                    subtitle: mSub.text,
+                                    accent: mAccent.text,
+                                    powerProfile: mPanel.editPower,
+                                    brightness: mBright.text,
+                                    volume: mVol.text,
+                                    pauseMedia: mPanel.editPause,
+                                    muteMic: mPanel.editMuteMic,
+                                    muteSpeaker: mPanel.editMuteSpk,
+                                    launchApps: mApps.text
+                                })
+                                if (ok && !mPanel.editId) mPanel.loadMission(null)
+                            }
+                        }
+                    }
+                }
+            }
+            Component.onCompleted: { if (deviceCtrl.missions.length > 0) loadMission(deviceCtrl.missions[0]) }
+        }
+    }
+
+    // ---------- 01-E: Native KDE Plasma Integration ----------
+    Component {
+        id: compKde
+        HudPanel {
+            code: "01-E"
+            title: "Integración KDE Plasma (Wayland)"
+            subtitle: "Spectacle · KWin · KDE Connect"
+            tip: "01-E KDE: capturas directas hacia Consola AGY, control de escritorios KWin y dispositivos KDE Connect."
+            accent: Theme.sageMuted
+            pad: 16
+
+            RowLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 18
+
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
+                    Text { text: "SPECTACLE · CAPTURA & ANÁLISIS IA"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.4 }
+                    GridLayout {
+                        Layout.fillWidth: true; columns: 2; rowSpacing: 8; columnSpacing: 8
+                        ActionButton { Layout.fillWidth: true; implicitHeight: 46; iconName: "camera"; text: "Región → Consola AGY"; tip: "Capturar un área, copiarla al portapapeles y enviarla a AG-02 · 02-B Consola para análisis."; accent: Theme.warn; active: !kdeCtrl.captureBusy; onClicked: kdeCtrl.captureScreenshot("region", true) }
+                        ActionButton { Layout.fillWidth: true; implicitHeight: 46; iconName: "camera"; text: "Ventana → Consola AGY"; tip: "Capturar la ventana activa y enviarla directamente a AGY."; accent: Theme.jadeGlow; active: !kdeCtrl.captureBusy; onClicked: kdeCtrl.captureScreenshot("active", true) }
+                        ActionButton { Layout.fillWidth: true; implicitHeight: 40; iconName: "clipboard"; text: "Región → Portapapeles"; tip: "Copiar un recorte de pantalla al portapapeles sin abrir ventanas."; accent: Theme.sageMuted; onClicked: kdeCtrl.captureScreenshot("region", false) }
+                        ActionButton { Layout.fillWidth: true; implicitHeight: 40; iconName: "send"; text: "Reenviar última captura"; tip: "Enviar la captura más reciente guardada a 02-B Consola."; accent: Theme.ok; muted: !kdeCtrl.lastCapturePath; onClicked: kdeCtrl.sendLastCaptureToAgy() }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.borderStrong }
+                    Text { text: "KWIN · ESCRITORIOS VIRTUALES"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.4 }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Text { text: "ACTUAL: " + kdeCtrl.desktopCurrent + " / " + kdeCtrl.desktopCount; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
+                        Item { Layout.fillWidth: true }
+                        ActionButton { iconName: "prev"; text: "Anterior"; tip: "Cambiar al escritorio virtual anterior."; implicitHeight: 34; onClicked: kdeCtrl.prevDesktop() }
+                        ActionButton { iconName: "next"; text: "Siguiente"; tip: "Cambiar al escritorio virtual siguiente."; implicitHeight: 34; onClicked: kdeCtrl.nextDesktop() }
+                        ActionButton { iconName: "win-max"; text: kdeCtrl.showingDesktop ? "Restaurar" : "Mostrar Escritorio"; tip: "Alternar minimizar/restaurar todas las ventanas (KWin showDesktop)."; active: kdeCtrl.showingDesktop; accent: Theme.warn; implicitHeight: 34; onClicked: kdeCtrl.toggleShowDesktop() }
+                    }
+                    Text {
+                        visible: kdeCtrl.lastCapturePath !== ""
+                        Layout.fillWidth: true; elide: Text.ElideLeft
+                        text: "Última captura: " + kdeCtrl.lastCapturePath
+                        color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9
+                    }
+                    Item { Layout.fillHeight: true }
+                }
+
+                Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.border }
+
+                ColumnLayout {
+                    Layout.preferredWidth: 380; Layout.fillHeight: true; spacing: 10
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "KDE CONNECT (" + kdeCtrl.kdeConnectDevices.length + ")"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.4 }
+                        Item { Layout.fillWidth: true }
+                        ActionButton { iconName: "sync"; text: "Refrescar"; tip: "Reescanear dispositivos KDE Connect y estado de KWin."; implicitHeight: 26; fontSize: 9; onClicked: kdeCtrl.refresh() }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.fillHeight: true; color: Theme.voidBg; border.width: 1; border.color: Theme.border
+                        Text {
+                            anchors.centerIn: parent; visible: kdeCtrl.kdeConnectDevices.length === 0
+                            width: parent.width - 28; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
+                            text: kdeCtrl.kdeConnectAvailable ? "Sin dispositivos emparejados en línea.\nConecta tu celular a la misma red con KDE Connect." : "kdeconnect-cli no está instalado."
+                            color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 10
+                        }
+                        ListView {
+                            anchors.fill: parent; anchors.margins: 8; spacing: 6; clip: true
+                            model: kdeCtrl.kdeConnectDevices
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: ListView.view.width; height: 54
+                                color: Theme.panelBg; border.width: 1; border.color: Theme.borderStrong
+                                RowLayout {
+                                    anchors.fill: parent; anchors.margins: 10; spacing: 6
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 1
+                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name; color: Theme.textBright; font.family: Theme.fontDisplay; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        Text { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.id; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                                    }
+                                    ActionButton { text: "Ping"; tip: "Enviar notificación ping al dispositivo."; accent: Theme.jadeGlow; implicitHeight: 28; fontSize: 9; onClicked: kdeCtrl.pingDevice(modelData.id) }
+                                    ActionButton { text: "Timbre"; tip: "Hacer sonar el teléfono para ubicarlo."; accent: Theme.warn; implicitHeight: 28; fontSize: 9; onClicked: kdeCtrl.ringDevice(modelData.id) }
+                                    ActionButton { iconName: "clipboard"; iconOnly: true; tip: "Enviar portapapeles actual al dispositivo."; accent: Theme.ok; implicitWidth: 28; implicitHeight: 28; onClicked: kdeCtrl.sendClipboardToDevice(modelData.id) }
                                 }
                             }
                         }

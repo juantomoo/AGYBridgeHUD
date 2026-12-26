@@ -19,6 +19,12 @@ Window {
 
     property int currentTab: 0
     property int activeModule: 0
+    property bool paletteOpen: false
+
+    onPaletteOpenChanged: {
+        if (paletteOpen) cmdPalette.open()
+        else if (cmdPalette.visible) cmdPalette.close()
+    }
 
     onVisibleChanged: bridgeHost.setWindowActivity(win.visible, win.currentTab)
     onCurrentTabChanged: {
@@ -108,8 +114,13 @@ Window {
         target: voiceCtrl
         function onNotice(level, message) { win.showToast(level, message) }
     }
+    Connections {
+        target: kdeCtrl
+        function onNotice(level, message) { win.showToast(level, message) }
+    }
 
-    Shortcut { sequence: "Escape"; onActivated: win.hide() }
+    Shortcut { sequence: "Ctrl+K"; onActivated: win.paletteOpen = !win.paletteOpen }
+    Shortcut { sequence: "Escape"; onActivated: { if (win.paletteOpen) win.paletteOpen = false; else win.hide() } }
     Shortcut { sequence: "Ctrl+1"; onActivated: win.currentTab = 0 }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.currentTab = 1 }
     Shortcut { sequence: "Ctrl+3"; onActivated: win.currentTab = 2 }
@@ -161,7 +172,7 @@ Window {
                         HudTip {
                             y: parent.height + 4
                             visible: brandHover.hovered
-                            text: "AGY Bridge HUD V4.2 · Arrastra la barra superior para mover la ventana o haz doble clic para maximizar."
+                            text: "AGY Bridge HUD V4.3 · Arrastra la barra superior para mover la ventana o haz doble clic para maximizar."
                         }
 
                         RowLayout {
@@ -186,7 +197,7 @@ Window {
                             }
                             Item { Layout.fillWidth: true }
                             Text {
-                                text: "V4.2"
+                                text: "V4.3"
                                 color: Theme.jade
                                 font.family: Theme.fontMono
                                 font.pixelSize: 9
@@ -298,6 +309,17 @@ Window {
                             font.family: Theme.fontMono
                             font.pixelSize: 9
                         }
+                    }
+
+                    ActionButton {
+                        iconName: "search"
+                        text: "⌘K"
+                        tip: "Abrir paleta rápida de comandos (Ctrl+K): buscar apps, módulos, misiones, acciones KDE u órdenes para AGY."
+                        accent: Theme.jadeGlow
+                        implicitWidth: 48
+                        implicitHeight: 24
+                        fontSize: 9
+                        onClicked: win.paletteOpen = !win.paletteOpen
                     }
 
                     RowLayout {
@@ -665,7 +687,7 @@ Window {
                     Item { Layout.fillWidth: true }
 
                     Text {
-                        text: "CTRL+1–5 VISTAS  ·  ESC OCULTAR"
+                        text: "CTRL+K PALETA  ·  CTRL+1–5 VISTAS  ·  ESC OCULTAR"
                         color: Theme.textDim
                         font.family: Theme.fontMono
                         font.pixelSize: 8
@@ -706,6 +728,12 @@ Window {
                     elide: Text.ElideRight
                 }
             }
+        }
+
+        CommandPalette {
+            id: cmdPalette
+            onNavigate: (tabIdx, moduleIdx) => win.openSection(tabIdx, moduleIdx)
+            onClosed: win.paletteOpen = false
         }
 
         MouseArea {

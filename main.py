@@ -30,6 +30,7 @@ from backend.app_launcher import AppLauncher
 from backend.debug_bus import DebugBus
 from backend.device_control import DeviceControl
 from backend.icon_provider import SystemIconProvider
+from backend.kde_integration import KdeIntegration
 from backend.media_controller import MediaController
 from backend.system_monitor import SystemMonitor
 from backend.voice_assistant import VoiceAssistant
@@ -66,6 +67,7 @@ class BridgeHost(QObject):
         app_launcher: AppLauncher,
         device_ctrl: DeviceControl,
         voice_ctrl: VoiceAssistant,
+        kde_ctrl: KdeIntegration,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -79,6 +81,7 @@ class BridgeHost(QObject):
         self._launcher = app_launcher
         self._device = device_ctrl
         self._voice = voice_ctrl
+        self._kde = kde_ctrl
         self._window = None
         self._auto_reload = False
         self._recent_qml_errors: list[str] = []
@@ -126,8 +129,34 @@ class BridgeHost(QObject):
         self._agy.shutdown()
         qInstallMessageHandler(None)
         if self._window is not None:
-            self._window.close()
+            win = self._window
+            self._window = None
+            try:
+                win.hide()
+                win.close()
+                win.destroy()
+                win.deleteLater()
+            except Exception:
+                pass
         self._app.quit()
+
+    def teardown(self) -> None:
+        """Destroys QML engine before Python frees context property objects (prevents null TypeErrors)."""
+        qInstallMessageHandler(None)
+        if self._window is not None:
+            win = self._window
+            self._window = None
+            try:
+                win.hide()
+                win.close()
+                win.destroy()
+            except Exception:
+                pass
+        if self._engine is not None:
+            self._engine.clearComponentCache()
+            self._engine.deleteLater()
+            self._app.processEvents()
+            self._engine = None
 
     def _watch_qml_files(self) -> None:
         qml_dir = self._qml_path.parent
@@ -259,6 +288,7 @@ class BridgeHost(QObject):
                 "loadAvg": self._sys_mon.loadAvg,
             },
             "device": self._device.status_dict(),
+            "kde": self._kde.status_dict(),
             "media": {
                 "player": self._media.activePlayer,
                 "playersCount": len(self._media.players),
@@ -407,18 +437,45 @@ def main() -> int:
         sys_mon,
         debug_bus,
     )
+    kde_ctrl = KdeIntegration(device_ctrl, agy_bridge, debug_bus=debug_bus)
 
     sys_mon.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "SYS", msg))
     media_ctrl.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "MEDIA", msg))
     agy_bridge.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "AGY", msg))
     app_launcher.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "APP", msg))
+    kde_ctrl.notice.connect(lambda lvl, msg: debug_bus.log("ERROR" if lvl == "error" else ("WARN" if lvl == "warn" else "INFO"), "KDE", msg))
 
     engine = QQmlApplicationEngine()
     icon_provider = SystemIconProvider()
     engine.addImageProvider("sysicon", icon_provider)
     qml_path = ROOT_DIR / "qml" / "Main.qml"
-    host = BridgeHost(app, engine, qml_path, debug_bus, sys_mon, media_ctrl, agy_bridge, app_launcher, device_ctrl, voice_ctrl)
+    host = BridgeHost(app, engine, qml_path, debug_bus, sys_mon, media_ctrl, agy_bridge, app_launcher, device_ctrl, voice_ctrl, kde_ctrl)
     host_ref["host"] = host
+
+    def _on_capture_ready(png_path: str) -> None:
+        win = host.window
+        if win is not None:
+            win.show()
+            win.raise_()
+            win.requestActivate()
+            win.setProperty("currentTab", 1)
+            win.setProperty("activeModule", 1)
+        prompt = f"Analiza brevemente esta captura de pantalla guardada en: {png_path}"
+        agy_bridge.sendPrompt(prompt)
+
+    kde_ctrl.captureReady.connect(_on_capture_ready)
+
+    def _on_voice_kde_action(action: str) -> None:
+        if action == "capture_analyze":
+            kde_ctrl.captureScreenshot("region", True)
+        elif action == "desktop_next":
+            kde_ctrl.nextDesktop()
+        elif action == "desktop_prev":
+            kde_ctrl.prevDesktop()
+        elif action == "show_desktop":
+            kde_ctrl.toggleShowDesktop()
+
+    voice_ctrl.kdeActionRequested.connect(_on_voice_kde_action)
 
     def _on_voice_hud_request(action: str, tab_idx: int) -> None:
         win = host.window
@@ -441,6 +498,7 @@ def main() -> int:
     ctx.setContextProperty("appLauncher", app_launcher)
     ctx.setContextProperty("deviceCtrl", device_ctrl)
     ctx.setContextProperty("voiceCtrl", voice_ctrl)
+    ctx.setContextProperty("kdeCtrl", kde_ctrl)
     ctx.setContextProperty("debugBus", debug_bus)
     ctx.setContextProperty("bridgeHost", host)
 
@@ -672,6 +730,18 @@ def main() -> int:
             if action == "chime":
                 voice_ctrl.testChime()
                 return {"ok": True}
+            if action == "stop-speaking":
+                voice_ctrl.stopSpeaking()
+                return {"ok": True}
+            if action == "storage":
+                voice_ctrl.refreshStorageStats()
+                return {"ok": True, "storage": voice_ctrl.storageStats}
+            if action == "clear-cache":
+                voice_ctrl.clearTtsCacheAction()
+                return {"ok": True, "storage": voice_ctrl.storageStats}
+            if action == "clear-whisper":
+                voice_ctrl.clearUnusedWhisperModelsAction()
+                return {"ok": True, "storage": voice_ctrl.storageStats}
             if action == "say":
                 text = str(payload.get("text", "")).strip()
                 if not text:
@@ -679,6 +749,26 @@ def main() -> int:
                 voice_ctrl.simulateCommand(text)
                 return {"ok": True, "text": text, "lastReply": voice_ctrl.lastReply}
             return {"ok": False, "error": f"Acción voice inválida: {action}"}
+        if cmd == "kde":
+            action = str(payload.get("action", "status")).lower()
+            if action == "status":
+                return {"ok": True, **kde_ctrl.status_dict()}
+            if action == "refresh":
+                kde_ctrl.refresh(); return {"ok": True}
+            if action == "desktop-next":
+                kde_ctrl.nextDesktop(); return {"ok": True}
+            if action == "desktop-prev":
+                kde_ctrl.prevDesktop(); return {"ok": True}
+            if action == "show-desktop":
+                kde_ctrl.toggleShowDesktop(); return {"ok": True}
+            if action == "capture":
+                mode = str(payload.get("mode", "region"))
+                kde_ctrl.captureScreenshot(mode, bool(payload.get("analyze", False)))
+                return {"ok": True}
+            return {"ok": False, "error": f"Acción kde inválida: {action}"}
+        if cmd == "palette" and win:
+            win.setProperty("paletteOpen", not bool(win.property("paletteOpen")))
+            return {"ok": True, "paletteOpen": bool(win.property("paletteOpen"))}
         if cmd == "app":
             action = str(payload.get("action", "launch")).lower()
             target = str(payload.get("target", "")).strip()
@@ -716,7 +806,10 @@ def main() -> int:
         conn.disconnectFromServer()
 
     server.newConnection.connect(handle_new_connection)
-    return app.exec()
+    ret = app.exec()
+    host.teardown()
+    del engine
+    return ret
 
 
 if __name__ == "__main__":

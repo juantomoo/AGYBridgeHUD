@@ -8,13 +8,27 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
-from backend.voice_router import route_command
-from backend.voice_sounds import DEFAULT_TTS_VOICE, PIPER_VOICES, ensure_sounds, is_piper_model_ready, play_sound, speak_text
+from backend.voice_router import _PROTECTED_CLOSE_BINS, route_command
+from backend.voice_sounds import (
+    DEFAULT_TTS_VOICE,
+    PIPER_VOICES,
+    clear_tts_cache,
+    delete_unused_whisper_models,
+    ensure_sounds,
+    get_storage_stats,
+    is_piper_model_ready,
+    play_sound,
+    speak_text,
+    stop_speaking,
+)
 
 
 class VoiceAssistant(QObject):
@@ -23,8 +37,11 @@ class VoiceAssistant(QObject):
     stateChanged = pyqtSignal()
     configChanged = pyqtSignal()
     activityChanged = pyqtSignal()
+    storageChanged = pyqtSignal()
     hudRequested = pyqtSignal(str, int)  # ('show'|'hide'|'tab', tab_idx)
-    _resumeRequested = pyqtSignal()
+    kdeActionRequested = pyqtSignal(str)
+    _resumeRequested = pyqtSignal(bool)
+    _respondRequested = pyqtSignal(str, str, bool)
     _noticeRequested = pyqtSignal(str, str)
     notice = pyqtSignal(str, str)
 
@@ -57,6 +74,8 @@ class VoiceAssistant(QObject):
         self._audio_level: int = 0
         self._buf: str = ""
         self._awaiting_agy_reply: bool = False
+        self._open_followup_after_speech: bool = False
+        self._storage_stats: dict = get_storage_stats(str(self._config.get("whisperModel", "small")))
 
         self._agy.replyReady.connect(self._on_agy_reply)
         self._agy.runner.turnFinished.connect(self._on_agy_turn_finished)
@@ -66,6 +85,7 @@ class VoiceAssistant(QObject):
         self._worker.readyReadStandardError.connect(self._on_stderr)
         self._worker.finished.connect(self._on_finished)
         self._resumeRequested.connect(self._schedule_resume)
+        self._respondRequested.connect(self._on_async_respond)
         self._noticeRequested.connect(self._emit_notice)
 
         ensure_sounds()
@@ -96,6 +116,11 @@ class VoiceAssistant(QObject):
             "silenceTimeoutSec": 1.3,
             "commandMaxSec": 12.0,
             "modelPath": "~/.local/share/agy-bridge-hud/models/vosk-model-small-es-0.42",
+            "defaultCity": "",
+            "whisperModel": "small",
+            "whisperKeepAliveSec": 180,
+            "followUpSec": 6,
+            "bargeInEnabled": False,
             "personaPrompt": "Responde en español como {name} (pronunciado {pron}), el asistente de voz de AGY Bridge HUD en Linux. Sé muy breve, claro y práctico (1 a 3 frases cortas, sin bloques de código ni rodeos).",
         }
         try:
@@ -194,6 +219,26 @@ class VoiceAssistant(QObject):
     def audioLevel(self) -> int:
         return self._audio_level
 
+    @pyqtProperty(str, notify=configChanged)
+    def defaultCity(self) -> str:
+        return str(self._config.get("defaultCity", ""))
+
+    @pyqtProperty(int, notify=configChanged)
+    def whisperKeepAliveSec(self) -> int:
+        return int(self._config.get("whisperKeepAliveSec", 180))
+
+    @pyqtProperty(int, notify=configChanged)
+    def followUpSec(self) -> int:
+        return int(self._config.get("followUpSec", 6))
+
+    @pyqtProperty(bool, notify=configChanged)
+    def bargeInEnabled(self) -> bool:
+        return bool(self._config.get("bargeInEnabled", False))
+
+    @pyqtProperty("QVariantMap", notify=storageChanged)
+    def storageStats(self) -> dict:
+        return self._storage_stats
+
     # ---------- Controls ----------
     @pyqtSlot(bool)
     def setEnabled(self, enabled: bool) -> None:
@@ -256,7 +301,9 @@ class VoiceAssistant(QObject):
 
     @pyqtSlot()
     def triggerNow(self) -> None:
-        """Manually enters command-listening mode without saying the wake phrase."""
+        """Manually enters command-listening mode without saying the wake phrase (also acts as barge-in)."""
+        stop_speaking()
+        self._open_followup_after_speech = False
         if not self.running:
             self._config["enabled"] = True
             self._save_config()
@@ -265,6 +312,73 @@ class VoiceAssistant(QObject):
             QTimer.singleShot(1800, lambda: self._send_worker({"cmd": "trigger"}))
             return
         self._send_worker({"cmd": "trigger"})
+
+    @pyqtSlot()
+    def stopSpeaking(self) -> None:
+        """Stops active TTS playback immediately."""
+        stopped = stop_speaking()
+        self._open_followup_after_speech = False
+        if stopped:
+            self._dlog("INFO", "Reproducción TTS interrumpida")
+        if self.running:
+            self._send_worker({"cmd": "resume"})
+
+    @pyqtSlot(str)
+    def setDefaultCity(self, city: str) -> None:
+        self._config["defaultCity"] = (city or "").strip()
+        self._save_config()
+        self.configChanged.emit()
+        self._dlog("OK", f"Ciudad predeterminada de clima: {self._config['defaultCity'] or '(sin definir)'}")
+
+    @pyqtSlot(int)
+    def setWhisperKeepAliveSec(self, sec: int) -> None:
+        val = max(0, min(900, int(sec)))
+        self._config["whisperKeepAliveSec"] = val
+        self._save_config()
+        self.configChanged.emit()
+        if self.running:
+            self._send_worker({"cmd": "config", "whisperKeepAliveSec": val})
+
+    @pyqtSlot(int)
+    def setFollowUpSec(self, sec: int) -> None:
+        val = max(0, min(15, int(sec)))
+        self._config["followUpSec"] = val
+        self._save_config()
+        self.configChanged.emit()
+
+    @pyqtSlot(bool)
+    def setBargeInEnabled(self, enabled: bool) -> None:
+        val = bool(enabled)
+        self._config["bargeInEnabled"] = val
+        self._save_config()
+        self.configChanged.emit()
+        if self.running:
+            self._send_worker({"cmd": "config", "bargeInEnabled": val})
+
+    @pyqtSlot()
+    def refreshStorageStats(self) -> None:
+        self._storage_stats = get_storage_stats(str(self._config.get("whisperModel", "small")))
+        self.storageChanged.emit()
+
+    @pyqtSlot()
+    def clearTtsCacheAction(self) -> None:
+        count, mb = clear_tts_cache()
+        self.refreshStorageStats()
+        msg = f"Caché TTS limpiada: {count} archivos ({mb:.1f} MB liberados)"
+        self._dlog("OK", msg)
+        self.notice.emit("ok", msg)
+
+    @pyqtSlot()
+    def clearUnusedWhisperModelsAction(self) -> None:
+        active = str(self._config.get("whisperModel", "small"))
+        count, mb = delete_unused_whisper_models(active)
+        self.refreshStorageStats()
+        if count > 0:
+            msg = f"Modelos Whisper inactivos eliminados: {count} ({mb:.1f} MB liberados)"
+            self._dlog("OK", msg)
+            self.notice.emit("ok", msg)
+        else:
+            self.notice.emit("info", f"No hay modelos Whisper inactivos (activo: {active})")
 
     @pyqtSlot(str, str, str)
     def saveVoiceSettings(self, name: str, pronunciation: str, phrases_csv: str) -> None:
@@ -391,12 +505,20 @@ class VoiceAssistant(QObject):
             self.stateChanged.emit()
         elif kind == "wake":
             matched = str(evt.get("matched", ""))
+            stop_speaking()
+            self._open_followup_after_speech = False
             self._live_partial = ""
             self._dlog("OK", f"Wake detectado: «{matched}»")
             if self.chimeEnabled:
                 play_sound("wake")
             self.notice.emit("ok", f"{self.assistantName} activa — te escucho")
             self.activityChanged.emit()
+        elif kind == "barge_in":
+            stop_speaking()
+            self._open_followup_after_speech = False
+            self._dlog("INFO", "Barge-in detectado: lectura interrumpida")
+        elif kind == "whisper_evicted":
+            self._dlog("INFO", "Whisper descargado de RAM por inactividad (TTL)")
         elif kind == "wake_miss":
             heard = str(evt.get("text", "")).strip()
             if heard:
@@ -448,16 +570,19 @@ class VoiceAssistant(QObject):
         spoken = self._clean_for_speech(reply)
         if spoken:
             self._dlog("OK", f"Leyendo respuesta AGY ({len(spoken)} chars)")
-            self._respond(spoken, speak=True, chime="done")
+            wants_followup = self.followUpSec > 0
+            self._respond(spoken, speak=True, chime="done", follow_up=wants_followup)
 
     @pyqtSlot(int, bool)
     def _on_agy_turn_finished(self, exit_code: int, _quota: bool) -> None:
         if self._awaiting_agy_reply and exit_code != 0:
             self._awaiting_agy_reply = False
 
-    def _close_safe_bin(self, bin_name: str) -> None:
+    def _close_safe_bin(self, bin_name: str, exact_only: bool = True) -> None:
         allowed = {"strawberry", "vlc", "kcalc", "kwrite", "okular", "gwenview", "systemsettings", "plasma-systemmonitor", "spectacle", "firefox"}
-        if bin_name not in allowed:
+        if bin_name.lower() in _PROTECTED_CLOSE_BINS:
+            return
+        if exact_only and bin_name not in allowed:
             return
         try:
             if bin_name in ("strawberry", "vlc") and shutil.which("qdbus-qt6"):
@@ -471,6 +596,44 @@ class VoiceAssistant(QObject):
         except Exception as exc:
             self._dlog("WARN", f"No se pudo cerrar {bin_name}: {exc}")
 
+    def _fetch_weather_async(self, city: str, include_time: bool, include_date: bool) -> None:
+        prefix_parts: list[str] = []
+        if include_time:
+            prefix_parts.append(f"Son las {time.strftime('%H:%M')}.")
+        if include_date:
+            prefix_parts.append(f"Hoy es {time.strftime('%d/%m/%Y')}.")
+
+        if not city:
+            msg = " ".join([*prefix_parts, "Configura tu ciudad predeterminada en Voz 05-B o dime: clima en tu ciudad."]).strip()
+            self._respond(msg, chime="done", follow_up=self.followUpSec > 0)
+            return
+
+        def worker() -> None:
+            encoded = urllib.parse.quote(city)
+            url = f"https://wttr.in/{encoded}?format=%C+%t+viento+%w&lang=es"
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "curl/8.0"})
+                with urllib.request.urlopen(req, timeout=5.0) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace").strip()
+                clean = re.sub(r"\s+", " ", raw).replace("+", "")
+                body = f"En {city}: {clean}." if clean and "Unknown" not in clean else f"No encontré datos del clima para {city}."
+            except Exception as exc:
+                self._dlog("WARN", f"Clima local falló ({city}): {exc}")
+                body = f"No pude consultar el clima de {city} en este momento."
+            final_msg = " ".join([*prefix_parts, body]).strip()
+            try:
+                self._respondRequested.emit(final_msg, "done", False)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @pyqtSlot(str, str, bool)
+    def _on_async_respond(self, text: str, chime: str, follow_up: bool) -> None:
+        self._dlog("OK", f"Respuesta local async: {text}")
+        self._respond(text, chime=chime, follow_up=follow_up)
+        self.notice.emit("ok", f"{self.assistantName}: {text}")
+
     @pyqtSlot(str, str)
     def _emit_notice(self, level: str, msg: str) -> None:
         self._dlog("INFO" if level != "error" else "ERROR", msg)
@@ -482,23 +645,30 @@ class VoiceAssistant(QObject):
         except RuntimeError:
             pass
 
-    @pyqtSlot()
-    def _schedule_resume(self) -> None:
-        QTimer.singleShot(250, lambda: self._send_worker({"cmd": "resume"}))
+    @pyqtSlot(bool)
+    def _schedule_resume(self, follow_up: bool) -> None:
+        if follow_up and self.followUpSec > 0 and self.running:
+            sec = self.followUpSec
+            QTimer.singleShot(280, lambda: self._send_worker({"cmd": "followup", "sec": sec}))
+        else:
+            QTimer.singleShot(250, lambda: self._send_worker({"cmd": "resume"}))
 
     def _on_speech_done(self) -> None:
+        fu = self._open_followup_after_speech
+        self._open_followup_after_speech = False
         try:
-            self._resumeRequested.emit()
+            self._resumeRequested.emit(fu)
         except RuntimeError:
             pass
 
-    def _respond(self, text: str, speak: bool | None = None, chime: str = "") -> None:
+    def _respond(self, text: str, speak: bool | None = None, chime: str = "", follow_up: bool = False) -> None:
         self._last_reply = text
         self.activityChanged.emit()
         if chime and self.chimeEnabled:
             play_sound(chime)
         should_speak = self.speakReplies if speak is None else speak
         if should_speak and text:
+            self._open_followup_after_speech = bool(follow_up and self.followUpSec > 0)
             if self.running:
                 self._send_worker({"cmd": "pause"})
             voice_id = self.speakVoice
@@ -517,11 +687,23 @@ class VoiceAssistant(QObject):
         self._last_heard = text
         self.activityChanged.emit()
         self._dlog("INFO", f"Orden: «{text}»")
-        decision = route_command(text, apps=self._launcher.apps)
+        decision = route_command(
+            text,
+            apps=self._launcher.apps,
+            system_apps=self._launcher.systemApps,
+            default_city=self.defaultCity,
+        )
         kind = decision.get("kind")
 
         if kind == "cancel":
-            self._respond(decision.get("reply") or "Cancelado.", chime="cancel")
+            stop_speaking()
+            self._open_followup_after_speech = False
+            reply = str(decision.get("reply", ""))
+            if reply:
+                self._respond(reply, chime="cancel")
+            else:
+                self._last_reply = "Silencio."
+                self.activityChanged.emit()
             return
 
         if kind == "local":
@@ -531,10 +713,10 @@ class VoiceAssistant(QObject):
             if action == "agy_kill":
                 self._agy.killActiveTask()
             elif action == "media_pause":
-                ok, msg = self._media.pauseMusic()
+                _ok, msg = self._media.pauseMusic()
                 reply = msg
             elif action == "media_play":
-                ok, msg = self._media.playMusic()
+                _ok, msg = self._media.playMusic()
                 reply = msg
             elif action == "media_next":
                 self._media.nextTrack()
@@ -564,28 +746,52 @@ class VoiceAssistant(QObject):
                 self._device.activateMission(str(val))
             elif action == "sys_action":
                 self._launcher.systemAction(str(val))
+            elif action == "kde_capture_analyze":
+                self.kdeActionRequested.emit("capture_analyze")
+            elif action == "kde_desktop_next":
+                self.kdeActionRequested.emit("desktop_next")
+            elif action == "kde_desktop_prev":
+                self.kdeActionRequested.emit("desktop_prev")
+            elif action == "kde_show_desktop":
+                self.kdeActionRequested.emit("show_desktop")
             elif action == "launch_app":
                 self._launcher.launchApp(str(val))
+            elif action == "launch_desktop":
+                self._launcher.launchDesktopApp(str(val))
             elif action == "launch_bin":
                 self._launcher.launchBinaryOrApp(str(val))
             elif action == "close_bin":
-                self._close_safe_bin(str(val))
+                self._close_safe_bin(str(val), exact_only=True)
+            elif action == "close_desktop":
+                self._close_safe_bin(str(val), exact_only=False)
             elif action == "hud_show":
                 self.hudRequested.emit("show", int(val or 0))
             elif action == "hud_hide":
                 self.hudRequested.emit("hide", 0)
             elif action == "hud_tab":
                 self.hudRequested.emit("tab", int(val or 0))
+            elif action == "speak_weather":
+                self._fetch_weather_async(
+                    str(val or ""),
+                    bool(decision.get("includeTime", False)),
+                    bool(decision.get("includeDate", False)),
+                )
+                return
             elif action == "speak_status":
                 if val == "battery":
                     bp = self._sys_mon.batteryPercent
                     reply = f"Batería al {int(bp)} por ciento{' conectada a corriente' if self._sys_mon.batteryPlugged else ''}." if bp >= 0 else "Equipo conectado a corriente."
+                elif val == "disk":
+                    free_gb = max(0.0, self._sys_mon.diskTotalGb - self._sys_mon.diskUsedGb)
+                    reply = f"Tienes {free_gb:.0f} gigas libres de {self._sys_mon.diskTotalGb:.0f} ({int(self._sys_mon.diskPercent)} por ciento usado)."
                 elif val == "system":
                     reply = (
                         f"CPU al {int(self._sys_mon.cpuPercent)} por ciento, "
                         f"memoria al {int(self._sys_mon.ramPercent)} por ciento y "
                         f"disco al {int(self._sys_mon.diskPercent)} por ciento."
                     )
+                elif val == "date":
+                    reply = f"Hoy es {time.strftime('%d/%m/%Y')}."
                 elif val == "time":
                     reply = f"Son las {time.strftime('%H:%M')}."
                 elif val == "identity":
@@ -617,4 +823,9 @@ class VoiceAssistant(QObject):
             "vadThreshold": self.vadThreshold,
             "lastHeard": self._last_heard,
             "lastReply": self._last_reply,
+            "defaultCity": self.defaultCity,
+            "whisperKeepAliveSec": self.whisperKeepAliveSec,
+            "followUpSec": self.followUpSec,
+            "bargeInEnabled": self.bargeInEnabled,
+            "storage": self._storage_stats,
         }

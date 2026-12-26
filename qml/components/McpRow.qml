@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "../theme"
 
 Rectangle {
     id: root
@@ -11,23 +12,23 @@ Rectangle {
     signal toggled(string name, bool enable)
 
     Layout.fillWidth: true
-    implicitHeight: 48
-    radius: 6
-    color: "#0A1320"
+    implicitHeight: 46
+    radius: 0
+    color: root.serverEnabled ? Theme.jadeWell : Theme.voidBg
     border.width: 1
-    border.color: root.serverEnabled ? "#1D4E5E" : "#182A3F"
+    border.color: root.serverEnabled ? Theme.jade : Theme.border
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
         spacing: 12
 
         Rectangle {
-            width: 8
-            height: 8
-            radius: 4
-            color: root.serverEnabled ? "#10B981" : "#475569"
+            width: 6
+            height: 6
+            radius: 0
+            color: root.serverEnabled ? Theme.jadeGlow : Theme.borderStrong
         }
 
         ColumnLayout {
@@ -38,23 +39,25 @@ Rectangle {
                 spacing: 8
                 Text {
                     text: root.serverName
-                    color: "#EAF4FF"
-                    font.family: "JetBrains Mono"
-                    font.pixelSize: 12
+                    color: Theme.textBright
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
                     font.weight: Font.DemiBold
                 }
                 Rectangle {
-                    radius: 3
-                    color: "#15263B"
+                    radius: 0
+                    color: Theme.surfaceAlt
+                    border.width: 1
+                    border.color: Theme.borderStrong
                     implicitWidth: typeText.implicitWidth + 10
-                    implicitHeight: 16
+                    implicitHeight: 15
                     Text {
                         id: typeText
                         anchors.centerIn: parent
                         text: root.serverType.toUpperCase()
-                        color: "#7BA2C4"
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 9
+                        color: Theme.textMuted
+                        font.family: Theme.fontMono
+                        font.pixelSize: 8
                     }
                 }
             }
@@ -63,19 +66,19 @@ Rectangle {
                 Layout.fillWidth: true
                 elide: Text.ElideMiddle
                 text: root.commandText
-                color: "#5E7B98"
-                font.family: "JetBrains Mono"
-                font.pixelSize: 10
+                color: Theme.textDim
+                font.family: Theme.fontMono
+                font.pixelSize: 9
             }
         }
 
         ActionButton {
-            text: root.serverEnabled ? "ACTIVO" : "APAGADO"
-            accent: root.serverEnabled ? "#10B981" : "#64748B"
+            text: root.serverEnabled ? "ACTIVO" : "OFF"
+            accent: root.serverEnabled ? Theme.jadeGlow : Theme.textDim
             active: root.serverEnabled
-            implicitWidth: 88
-            implicitHeight: 28
-            fontSize: 10
+            implicitWidth: 82
+            implicitHeight: 26
+            fontSize: 9
             onClicked: root.toggled(root.serverName, !root.serverEnabled)
         }
     }

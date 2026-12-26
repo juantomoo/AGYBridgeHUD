@@ -1,27 +1,51 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../theme"
 
 Rectangle {
     id: root
-    color: "#09121E"
+    color: Theme.panelBg
     border.width: 1
-    border.color: "#1B314C"
-    radius: 8
-    implicitHeight: 62
+    border.color: Theme.border
+    radius: 0
+    implicitHeight: 54
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 14
-        anchors.rightMargin: 14
-        spacing: 14
+        anchors.leftMargin: 0
+        anchors.rightMargin: 12
+        spacing: 12
 
-        // Status dot & track metadata
+        // Left vertical label badge
         Rectangle {
-            width: 8
-            height: 8
-            radius: 4
-            color: mediaCtrl.status === "Playing" ? "#10B981" : (mediaCtrl.hasPlayer ? "#F59E0B" : "#475569")
+            Layout.fillHeight: true
+            Layout.preferredWidth: 38
+            color: Theme.surface
+            border.width: 0
+            Rectangle {
+                anchors.right: parent.right
+                width: 1
+                height: parent.height
+                color: Theme.borderStrong
+            }
+            Text {
+                anchors.centerIn: parent
+                text: "AV"
+                color: mediaCtrl.status === "Playing" ? Theme.jadeGlow : Theme.textMuted
+                font.family: Theme.fontMono
+                font.pixelSize: 10
+                font.weight: Font.Bold
+                font.letterSpacing: 1.0
+            }
+        }
+
+        // Status square indicator
+        Rectangle {
+            width: 7
+            height: 7
+            radius: 0
+            color: mediaCtrl.status === "Playing" ? Theme.okBright : (mediaCtrl.hasPlayer ? Theme.warn : Theme.borderStrong)
         }
 
         ColumnLayout {
@@ -33,8 +57,8 @@ Rectangle {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 text: mediaCtrl.title
-                color: "#E8F3FF"
-                font.family: "Noto Sans"
+                color: Theme.textBright
+                font.family: Theme.fontBody
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
             }
@@ -42,69 +66,66 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: mediaCtrl.activePlayer + " · " + mediaCtrl.artist
-                color: "#6E8EAD"
-                font.family: "JetBrains Mono"
-                font.pixelSize: 10
+                text: (mediaCtrl.activePlayer + "  ·  " + mediaCtrl.artist).toUpperCase()
+                color: Theme.textMuted
+                font.family: Theme.fontMono
+                font.pixelSize: 9
             }
         }
 
         // Transport controls
         RowLayout {
-            spacing: 6
+            spacing: 4
             ActionButton {
                 visible: mediaCtrl.players.length > 1
                 text: "⇄"
-                accent: "#818CF8"
-                implicitWidth: 32
-                implicitHeight: 30
-                fontSize: 11
+                accent: Theme.sageMuted
+                implicitWidth: 30
+                implicitHeight: 28
+                fontSize: 10
                 onClicked: mediaCtrl.cyclePlayer()
             }
             ActionButton {
                 text: "◀◀"
-                implicitWidth: 40
-                implicitHeight: 30
-                fontSize: 11
+                implicitWidth: 38
+                implicitHeight: 28
+                fontSize: 10
                 muted: !mediaCtrl.hasPlayer
                 onClicked: mediaCtrl.prevTrack()
             }
             ActionButton {
                 text: mediaCtrl.status === "Playing" ? "PAUSA" : "PLAY"
-                accent: mediaCtrl.status === "Playing" ? "#10B981" : "#22D3EE"
+                accent: mediaCtrl.status === "Playing" ? Theme.ok : Theme.jadeGlow
                 active: mediaCtrl.status === "Playing"
-                implicitWidth: 70
-                implicitHeight: 30
-                fontSize: 10
+                invertedActive: mediaCtrl.status === "Playing"
+                implicitWidth: 68
+                implicitHeight: 28
+                fontSize: 9
                 muted: !mediaCtrl.hasPlayer
                 onClicked: mediaCtrl.playPause()
             }
             ActionButton {
                 text: "▶▶"
-                implicitWidth: 40
-                implicitHeight: 30
-                fontSize: 11
+                implicitWidth: 38
+                implicitHeight: 28
+                fontSize: 10
                 muted: !mediaCtrl.hasPlayer
                 onClicked: mediaCtrl.nextTrack()
             }
         }
 
-        Rectangle {
-            width: 1
-            height: 28
-            color: "#1B314C"
-        }
+        Rectangle { width: 1; height: 24; color: Theme.borderStrong }
 
-        // Speaker volume
+        // Speaker volume precision slider
         RowLayout {
             spacing: 8
             ActionButton {
                 text: mediaCtrl.muted ? "MUTE" : "VOL"
-                accent: mediaCtrl.muted ? "#F43F5E" : "#22D3EE"
+                accent: mediaCtrl.muted ? Theme.err : Theme.jadeGlow
                 danger: mediaCtrl.muted
-                implicitWidth: 52
-                implicitHeight: 28
-                fontSize: 10
+                implicitWidth: 50
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: mediaCtrl.toggleMute()
             }
 
@@ -114,32 +135,32 @@ Rectangle {
                 to: 100
                 stepSize: 1
                 value: mediaCtrl.volumePercent
-                Layout.preferredWidth: 110
+                Layout.preferredWidth: 112
                 onMoved: mediaCtrl.setVolume(Math.round(value))
 
                 background: Rectangle {
                     x: volSlider.leftPadding
                     y: volSlider.topPadding + volSlider.availableHeight / 2 - height / 2
                     width: volSlider.availableWidth
-                    height: 5
-                    radius: 3
-                    color: "#172A40"
+                    height: 3
+                    radius: 0
+                    color: Theme.borderStrong
                     Rectangle {
                         width: volSlider.visualPosition * parent.width
                         height: parent.height
-                        radius: 3
-                        color: mediaCtrl.muted ? "#F43F5E" : "#22D3EE"
+                        radius: 0
+                        color: mediaCtrl.muted ? Theme.err : Theme.jadeGlow
                     }
                 }
                 handle: Rectangle {
                     x: volSlider.leftPadding + volSlider.visualPosition * (volSlider.availableWidth - width)
                     y: volSlider.topPadding + volSlider.availableHeight / 2 - height / 2
-                    width: 14
+                    width: 8
                     height: 14
-                    radius: 7
-                    color: "#EAF4FF"
-                    border.color: mediaCtrl.muted ? "#F43F5E" : "#22D3EE"
-                    border.width: 2
+                    radius: 0
+                    color: Theme.textBright
+                    border.color: mediaCtrl.muted ? Theme.err : Theme.jadeGlow
+                    border.width: 1
                 }
 
                 WheelHandler {
@@ -152,8 +173,8 @@ Rectangle {
             Text {
                 Layout.preferredWidth: 36
                 text: mediaCtrl.volumePercent + "%"
-                color: "#CBE4F9"
-                font.family: "JetBrains Mono"
+                color: Theme.text
+                font.family: Theme.fontMono
                 font.pixelSize: 10
                 horizontalAlignment: Text.AlignRight
             }
@@ -162,11 +183,11 @@ Rectangle {
         // Mic quick mute
         ActionButton {
             text: mediaCtrl.micMuted ? "MIC OFF" : "MIC " + mediaCtrl.micPercent + "%"
-            accent: mediaCtrl.micMuted ? "#F59E0B" : "#10B981"
+            accent: mediaCtrl.micMuted ? Theme.warn : Theme.jadeGlow
             active: !mediaCtrl.micMuted
-            implicitWidth: 78
-            implicitHeight: 28
-            fontSize: 10
+            implicitWidth: 76
+            implicitHeight: 26
+            fontSize: 9
             onClicked: mediaCtrl.toggleMicMute()
         }
     }

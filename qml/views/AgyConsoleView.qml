@@ -1,20 +1,23 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../theme"
 import "../components"
 
 ColumnLayout {
     id: root
-    spacing: 12
+    spacing: 10
 
     HudPanel {
         Layout.fillWidth: true
         Layout.fillHeight: false
-        Layout.preferredHeight: 132
-        Layout.minimumHeight: 126
+        Layout.preferredHeight: 122
+        Layout.minimumHeight: 118
+        code: "02-A"
         title: "Parámetros de Misión AGY"
         subtitle: agyBridge.busy ? "TRANSMITIENDO · " + agyBridge.activeTaskLabel : "CANAL LISTO"
-        accent: agyBridge.busy ? "#F59E0B" : "#22D3EE"
+        accent: agyBridge.busy ? Theme.warn : Theme.jadeGlow
+        pad: 10
 
         RowLayout {
             Layout.fillWidth: true
@@ -23,11 +26,11 @@ ColumnLayout {
             // Model selector
             ColumnLayout {
                 spacing: 3
-                Text { text: "MODELO"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 1.0 }
+                Text { text: "MODELO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.2 }
                 ComboBox {
                     id: modelBox
-                    Layout.preferredWidth: 205
-                    Layout.preferredHeight: 30
+                    Layout.preferredWidth: 196
+                    Layout.preferredHeight: 28
                     model: agyBridge.models
                     textRole: "label"
                     valueRole: "id"
@@ -39,19 +42,19 @@ ColumnLayout {
                     }
                     onActivated: agyBridge.setModel(currentValue)
                     contentItem: Text {
-                        leftPadding: 10
+                        leftPadding: 8
                         text: modelBox.displayText
-                        color: "#EAF4FF"
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 11
+                        color: Theme.textBright
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                     }
                     background: Rectangle {
-                        color: "#09111B"
-                        border.color: "#1E3550"
+                        color: Theme.voidBg
+                        border.color: Theme.borderStrong
                         border.width: 1
-                        radius: 5
+                        radius: 0
                     }
                     delegate: ItemDelegate {
                         required property int index
@@ -60,17 +63,17 @@ ColumnLayout {
                         highlighted: modelBox.highlightedIndex === index
                         contentItem: Text {
                             text: modelData.label
-                            color: highlighted ? "#22D3EE" : "#CBE4F9"
-                            font.family: "JetBrains Mono"
-                            font.pixelSize: 11
+                            color: highlighted ? Theme.jadeGlow : Theme.text
+                            font.family: Theme.fontMono
+                            font.pixelSize: 10
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Rectangle {
-                            color: highlighted ? "#13263C" : "#0A1320"
+                            color: highlighted ? Theme.jadeWell : Theme.voidBg
                         }
                     }
                     popup: Popup {
-                        y: modelBox.height + 2
+                        y: modelBox.height + 1
                         width: modelBox.width
                         implicitHeight: Math.min(260, contentItem.implicitHeight + 4)
                         padding: 2
@@ -81,10 +84,10 @@ ColumnLayout {
                             currentIndex: modelBox.highlightedIndex
                         }
                         background: Rectangle {
-                            color: "#0A1320"
-                            border.color: "#1E3550"
+                            color: Theme.voidBg
+                            border.color: Theme.borderStrong
                             border.width: 1
-                            radius: 6
+                            radius: 0
                         }
                     }
                 }
@@ -93,18 +96,19 @@ ColumnLayout {
             // Effort
             ColumnLayout {
                 spacing: 3
-                Text { text: "ESFUERZO"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 1.0 }
+                Text { text: "ESFUERZO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.2 }
                 RowLayout {
-                    spacing: 4
+                    spacing: 3
                     Repeater {
                         model: ["low", "medium", "high", "xhigh", "max"]
                         delegate: ActionButton {
                             required property string modelData
                             text: modelData.toUpperCase()
                             active: agyBridge.activeEffort === modelData
-                            implicitWidth: 54
-                            implicitHeight: 30
-                            fontSize: 9
+                            invertedActive: agyBridge.activeEffort === modelData
+                            implicitWidth: 50
+                            implicitHeight: 28
+                            fontSize: 8
                             onClicked: agyBridge.setEffort(modelData)
                         }
                     }
@@ -114,9 +118,9 @@ ColumnLayout {
             // Mode
             ColumnLayout {
                 spacing: 3
-                Text { text: "MODO"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 1.0 }
+                Text { text: "MODO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.2 }
                 RowLayout {
-                    spacing: 4
+                    spacing: 3
                     Repeater {
                         model: [
                             { id: "plan", label: "PLAN" },
@@ -126,11 +130,12 @@ ColumnLayout {
                         delegate: ActionButton {
                             required property var modelData
                             text: modelData.label
-                            accent: modelData.id === "auto" ? "#F59E0B" : "#10B981"
+                            accent: modelData.id === "auto" ? Theme.warn : Theme.ok
                             active: agyBridge.activeMode === modelData.id
-                            implicitWidth: 60
-                            implicitHeight: 32
-                            fontSize: 9
+                            invertedActive: agyBridge.activeMode === modelData.id
+                            implicitWidth: 54
+                            implicitHeight: 28
+                            fontSize: 8
                             onClicked: agyBridge.setMode(modelData.id)
                         }
                     }
@@ -142,32 +147,32 @@ ColumnLayout {
             // Workspace
             ColumnLayout {
                 spacing: 3
-                Text { text: "WORKSPACE"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 1.0 }
+                Text { text: "WORKSPACE"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.2 }
                 ComboBox {
                     id: wsBox
-                    Layout.preferredWidth: 195
-                    Layout.preferredHeight: 32
+                    Layout.preferredWidth: 184
+                    Layout.preferredHeight: 28
                     model: agyBridge.workspaces
                     currentIndex: Math.max(0, agyBridge.workspaces.indexOf(agyBridge.activeWorkspace))
                     onActivated: agyBridge.setWorkspace(currentText)
                     contentItem: Text {
-                        leftPadding: 10
+                        leftPadding: 8
                         text: {
                             var p = wsBox.displayText || ""
                             var parts = p.split("/")
                             return parts[parts.length - 1] || p
                         }
-                        color: "#EAF4FF"
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 11
+                        color: Theme.textBright
+                        font.family: Theme.fontMono
+                        font.pixelSize: 10
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideMiddle
                     }
                     background: Rectangle {
-                        color: "#09111B"
-                        border.color: "#1E3550"
+                        color: Theme.voidBg
+                        border.color: Theme.borderStrong
                         border.width: 1
-                        radius: 5
+                        radius: 0
                     }
                     delegate: ItemDelegate {
                         required property int index
@@ -177,17 +182,17 @@ ColumnLayout {
                         contentItem: Text {
                             text: modelData
                             elide: Text.ElideMiddle
-                            color: highlighted ? "#22D3EE" : "#CBE4F9"
-                            font.family: "JetBrains Mono"
+                            color: highlighted ? Theme.jadeGlow : Theme.text
+                            font.family: Theme.fontMono
                             font.pixelSize: 10
                             verticalAlignment: Text.AlignVCenter
                         }
                         background: Rectangle {
-                            color: highlighted ? "#13263C" : "#0A1320"
+                            color: highlighted ? Theme.jadeWell : Theme.voidBg
                         }
                     }
                     popup: Popup {
-                        y: wsBox.height + 2
+                        y: wsBox.height + 1
                         width: Math.max(wsBox.width, 320)
                         implicitHeight: Math.min(240, contentItem.implicitHeight + 4)
                         padding: 2
@@ -198,39 +203,39 @@ ColumnLayout {
                             currentIndex: wsBox.highlightedIndex
                         }
                         background: Rectangle {
-                            color: "#0A1320"
-                            border.color: "#1E3550"
+                            color: Theme.voidBg
+                            border.color: Theme.borderStrong
                             border.width: 1
-                            radius: 6
+                            radius: 0
                         }
                     }
                 }
             }
         }
 
-        // Row 2 inside params: agent, project, and permission mode
+        // Row 2 inside params: agent, project, permissions
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: 8
 
-            Text { text: "AGENTE"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 0.9 }
+            Text { text: "AGENTE"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.0 }
             ComboBox {
                 id: agentBox
-                Layout.preferredWidth: 195
-                Layout.preferredHeight: 26
+                Layout.preferredWidth: 185
+                Layout.preferredHeight: 24
                 model: ["(estándar)"].concat(agyBridge.agents)
                 currentIndex: agyBridge.activeAgent ? Math.max(0, agyBridge.agents.indexOf(agyBridge.activeAgent) + 1) : 0
                 onActivated: agyBridge.setAgent(currentIndex === 0 ? "" : currentText)
                 contentItem: Text {
                     leftPadding: 8
                     text: agentBox.displayText
-                    color: "#EAF4FF"
-                    font.family: "JetBrains Mono"
-                    font.pixelSize: 10
+                    color: Theme.textBright
+                    font.family: Theme.fontMono
+                    font.pixelSize: 9
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                 }
-                background: Rectangle { color: "#09111B"; border.color: "#1E3550"; border.width: 1; radius: 5 }
+                background: Rectangle { color: Theme.voidBg; border.color: Theme.borderStrong; border.width: 1; radius: 0 }
                 delegate: ItemDelegate {
                     required property int index
                     required property string modelData
@@ -238,15 +243,15 @@ ColumnLayout {
                     highlighted: agentBox.highlightedIndex === index
                     contentItem: Text {
                         text: modelData
-                        color: highlighted ? "#22D3EE" : "#CBE4F9"
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 10
+                        color: highlighted ? Theme.jadeGlow : Theme.text
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
                         elide: Text.ElideRight
                     }
-                    background: Rectangle { color: highlighted ? "#13263C" : "#0A1320" }
+                    background: Rectangle { color: highlighted ? Theme.jadeWell : Theme.voidBg }
                 }
                 popup: Popup {
-                    y: agentBox.height + 2
+                    y: agentBox.height + 1
                     width: Math.max(agentBox.width, 240)
                     implicitHeight: Math.min(240, contentItem.implicitHeight + 4)
                     padding: 2
@@ -256,26 +261,26 @@ ColumnLayout {
                         model: agentBox.popup.visible ? agentBox.delegateModel : null
                         currentIndex: agentBox.highlightedIndex
                     }
-                    background: Rectangle { color: "#0A1320"; border.color: "#1E3550"; border.width: 1; radius: 6 }
+                    background: Rectangle { color: Theme.voidBg; border.color: Theme.borderStrong; border.width: 1; radius: 0 }
                 }
             }
 
-            Text { text: "PROYECTO"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 0.9 }
+            Text { text: "PROYECTO"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.0 }
             Rectangle {
-                Layout.preferredWidth: 165
-                implicitHeight: 26
-                radius: 5
-                color: "#09111B"
+                Layout.preferredWidth: 155
+                implicitHeight: 24
+                radius: 0
+                color: Theme.voidBg
                 border.width: 1
-                border.color: projInput.activeFocus ? "#22D3EE" : "#1E3550"
+                border.color: projInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
                 TextInput {
                     id: projInput
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
-                    color: "#EAF4FF"
-                    font.family: "JetBrains Mono"
-                    font.pixelSize: 10
+                    color: Theme.textBright
+                    font.family: Theme.fontMono
+                    font.pixelSize: 9
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
                     text: agyBridge.activeProject
@@ -285,30 +290,30 @@ ColumnLayout {
                         verticalAlignment: Text.AlignVCenter
                         visible: !projInput.text && !projInput.activeFocus
                         text: "(opcional)"
-                        color: "#4F6B88"
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 10
+                        color: Theme.textDim
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
                     }
                 }
             }
 
             Item { Layout.fillWidth: true }
 
-            Text { text: "PERMISOS"; color: "#6E8EAD"; font.family: "Exo 2"; font.pixelSize: 9; font.letterSpacing: 0.9 }
+            Text { text: "PERMISOS"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 8; font.letterSpacing: 1.0 }
             Repeater {
                 model: [
-                    { id: "auto", label: "ADMIN", color: "#F59E0B" },
-                    { id: "sandbox", label: "SANDBOX", color: "#38BDF8" },
-                    { id: "safe", label: "SEGURO", color: "#10B981" }
+                    { id: "auto", label: "ADMIN", color: Theme.warn },
+                    { id: "sandbox", label: "SANDBOX", color: Theme.jadeGlow },
+                    { id: "safe", label: "SEGURO", color: Theme.ok }
                 ]
                 delegate: ActionButton {
                     required property var modelData
                     text: modelData.label
                     accent: modelData.color
                     active: agyBridge.permissionMode === modelData.id
-                    implicitWidth: 74
-                    implicitHeight: 26
-                    fontSize: 9
+                    implicitWidth: 68
+                    implicitHeight: 24
+                    fontSize: 8
                     onClicked: agyBridge.setPermissionMode(modelData.id)
                 }
             }
@@ -319,18 +324,20 @@ ColumnLayout {
     HudPanel {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        code: "02-B"
         title: "Flujo de Salida · stream-json"
         subtitle: (agyBridge.accountEmail ? agyBridge.accountEmail + "  ·  " : "")
                   + (agyBridge.lastConversationId ? "ID " + agyBridge.lastConversationId.slice(0, 12) : agyBridge.activeWorkspace)
-        accent: agyBridge.quotaExhausted ? "#F43F5E" : "#10B981"
+        accent: agyBridge.quotaExhausted ? Theme.err : Theme.ok
+        pad: 10
 
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "#05090F"
-            border.color: "#162A40"
+            color: Theme.voidBg
+            border.color: Theme.border
             border.width: 1
-            radius: 6
+            radius: 0
 
             ScrollView {
                 id: outScroll
@@ -364,21 +371,18 @@ ColumnLayout {
                     readOnly: true
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
-                    color: "#CBE4F9"
-                    selectionColor: "#1D4E5E"
-                    font.family: "JetBrains Mono"
+                    color: Theme.text
+                    selectionColor: Theme.jade
+                    selectedTextColor: Theme.textBright
+                    font.family: Theme.fontMono
                     font.pixelSize: 12
                     text: agyBridge.outputLog
                     background: null
                     onTextChanged: {
-                        if (autoScrollBtn.active) {
-                            Qt.callLater(outScroll.scrollToBottom)
-                        }
+                        if (autoScrollBtn.active) Qt.callLater(outScroll.scrollToBottom)
                     }
                     onContentHeightChanged: {
-                        if (autoScrollBtn.active) {
-                            Qt.callLater(outScroll.scrollToBottom)
-                        }
+                        if (autoScrollBtn.active) Qt.callLater(outScroll.scrollToBottom)
                     }
                 }
             }
@@ -388,12 +392,12 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: false
-            Layout.preferredHeight: 54
+            Layout.preferredHeight: 50
             visible: agyBridge.criticalPending
-            radius: 6
-            color: "#22180A"
+            radius: 0
+            color: Theme.warnWell
             border.width: 1
-            border.color: "#F59E0B"
+            border.color: Theme.warn
 
             RowLayout {
                 anchors.fill: parent
@@ -401,7 +405,7 @@ ColumnLayout {
                 anchors.rightMargin: 10
                 spacing: 10
 
-                Text { text: "⚠"; color: "#FBBF24"; font.pixelSize: 16 }
+                Rectangle { width: 8; height: 8; color: Theme.warn }
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -409,9 +413,9 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: "Confirmación crítica: " + agyBridge.criticalReason
-                        color: "#FEF3C7"
-                        font.family: "Noto Sans"
+                        text: "CONFIRMACIÓN CRÍTICA: " + agyBridge.criticalReason
+                        color: Theme.warnBright
+                        font.family: Theme.fontDisplay
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                     }
@@ -419,27 +423,28 @@ ColumnLayout {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         text: agyBridge.criticalPromptPreview
-                        color: "#FCD34D"
-                        font.family: "JetBrains Mono"
+                        color: Theme.warn
+                        font.family: Theme.fontMono
                         font.pixelSize: 9
                     }
                 }
 
                 ActionButton {
                     text: "Confirmar y ejecutar"
-                    accent: "#F59E0B"
+                    accent: Theme.warn
                     active: true
-                    implicitWidth: 152
-                    implicitHeight: 32
-                    fontSize: 10
+                    invertedActive: true
+                    implicitWidth: 146
+                    implicitHeight: 30
+                    fontSize: 9
                     onClicked: agyBridge.confirmCriticalPrompt()
                 }
                 ActionButton {
                     text: "Cancelar"
                     danger: true
-                    implicitWidth: 82
-                    implicitHeight: 32
-                    fontSize: 10
+                    implicitWidth: 78
+                    implicitHeight: 30
+                    fontSize: 9
                     onClicked: agyBridge.cancelCriticalPrompt()
                 }
             }
@@ -451,10 +456,10 @@ ColumnLayout {
             Layout.fillHeight: false
             Layout.preferredHeight: 50
             visible: agyBridge.quotaExhausted
-            radius: 6
-            color: "#221018"
+            radius: 0
+            color: Theme.errWell
             border.width: 1
-            border.color: "#F43F5E"
+            border.color: Theme.err
 
             RowLayout {
                 anchors.fill: parent
@@ -462,11 +467,7 @@ ColumnLayout {
                 anchors.rightMargin: 10
                 spacing: 10
 
-                Text {
-                    text: "⚠"
-                    color: "#FB7185"
-                    font.pixelSize: 15
-                }
+                Rectangle { width: 8; height: 8; color: Theme.err }
 
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -474,74 +475,91 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: "Cuota agotada en " + agyBridge.accountEmail
-                        color: "#FFE4E8"
-                        font.family: "Noto Sans"
+                        text: "CUOTA AGOTADA" + (agyBridge.accountEmail ? " (" + agyBridge.accountEmail + ")" : "")
+                        color: Theme.errBright
+                        font.family: Theme.fontDisplay
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                     }
                     Text {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: agyBridge.quotaMessage || "Cierra sesión e inicia con tu cuenta de respaldo para continuar."
-                        color: "#FDA4AF"
-                        font.family: "JetBrains Mono"
+                        text: agyBridge.quotaMessage || "Cierra sesión e inicia con tu cuenta de respaldo."
+                        color: Theme.textSoft
+                        font.family: Theme.fontMono
                         font.pixelSize: 9
                     }
                 }
 
                 ActionButton {
-                    text: agyBridge.authBusy ? "Abriendo..." : "Cambiar a cuenta de respaldo"
-                    badge: "↻"
-                    accent: "#F59E0B"
+                    text: "Cambiar a respaldo"
+                    accent: Theme.err
                     active: true
                     muted: agyBridge.authBusy
-                    implicitWidth: 210
-                    implicitHeight: 32
-                    fontSize: 10
+                    implicitWidth: 140
+                    implicitHeight: 30
+                    fontSize: 9
                     onClicked: agyBridge.switchAccount()
                 }
-
+                ActionButton {
+                    text: "Iniciar sesión"
+                    accent: Theme.ok
+                    muted: agyBridge.authBusy
+                    implicitWidth: 104
+                    implicitHeight: 30
+                    fontSize: 9
+                    onClicked: agyBridge.loginAccount()
+                }
                 ActionButton {
                     text: "Cerrar sesión"
                     danger: true
                     muted: agyBridge.authBusy
-                    implicitWidth: 96
-                    implicitHeight: 32
-                    fontSize: 10
+                    implicitWidth: 100
+                    implicitHeight: 30
+                    fontSize: 9
                     onClicked: agyBridge.logoutAccount()
                 }
-
                 ActionButton {
                     text: "×"
                     implicitWidth: 28
-                    implicitHeight: 28
-                    fontSize: 11
+                    implicitHeight: 30
                     onClicked: agyBridge.dismissQuotaAlert()
                 }
             }
         }
 
-        // Input Row
+        // Prompt input row
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: 54
-                radius: 6
-                color: "#09111B"
+                Layout.preferredHeight: 48
+                color: Theme.voidBg
+                border.color: promptInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
                 border.width: 1
-                border.color: promptInput.activeFocus ? "#22D3EE" : "#1E3550"
+                radius: 0
+
+                // Left input prompt caret marker
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 3
+                    color: promptInput.activeFocus ? Theme.jadeGlow : Theme.border
+                }
 
                 TextInput {
                     id: promptInput
                     anchors.fill: parent
-                    anchors.margins: 12
-                    color: "#EAF4FF"
-                    font.family: "Noto Sans"
-                    font.pixelSize: 13
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 8
+                    color: Theme.textBright
+                    font.family: Theme.fontMono
+                    font.pixelSize: 12
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
                     Keys.onReturnPressed: {
@@ -556,10 +574,10 @@ ColumnLayout {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
                         visible: !promptInput.text && !promptInput.activeFocus
-                        text: "Escribe una orden para AGY (Enter para transmitir)..."
-                        color: "#4F6B88"
-                        font.family: "Noto Sans"
-                        font.pixelSize: 12
+                        text: "> TRANSMITIR ORDEN A AGY (ENTER)..."
+                        color: Theme.textDim
+                        font.family: Theme.fontMono
+                        font.pixelSize: 11
                     }
                 }
             }
@@ -567,11 +585,13 @@ ColumnLayout {
             ActionButton {
                 text: "ENVIAR"
                 badge: "▶"
-                accent: "#10B981"
+                accent: Theme.ok
                 active: !agyBridge.busy
+                invertedActive: !agyBridge.busy
                 muted: agyBridge.busy
-                implicitWidth: 108
-                implicitHeight: 54
+                implicitWidth: 104
+                implicitHeight: 48
+                fontSize: 10
                 onClicked: {
                     var cmd = promptInput.text.trim()
                     if (cmd.length > 0) {
@@ -585,38 +605,39 @@ ColumnLayout {
                 text: "PARADA"
                 badge: "■"
                 danger: true
-                implicitWidth: 100
-                implicitHeight: 54
+                implicitWidth: 96
+                implicitHeight: 48
+                fontSize: 10
                 onClicked: agyBridge.killActiveTask()
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 6
             ActionButton {
                 text: "Copiar salida"
-                implicitWidth: 108
-                implicitHeight: 28
-                fontSize: 10
+                implicitWidth: 98
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: appLauncher.copyText(agyBridge.outputLog)
             }
             ActionButton {
                 text: "Limpiar consola"
-                implicitWidth: 118
-                implicitHeight: 28
-                fontSize: 10
+                implicitWidth: 108
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: agyBridge.clearOutput()
             }
             ActionButton {
                 id: autoScrollBtn
                 property bool autoFollow: true
                 text: autoFollow ? "FINAL: ON" : "FINAL: OFF"
-                accent: autoFollow ? "#10B981" : "#64748B"
+                accent: autoFollow ? Theme.ok : Theme.textDim
                 active: autoFollow
-                implicitWidth: 92
-                implicitHeight: 28
-                fontSize: 10
+                implicitWidth: 84
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: {
                     autoFollow = !autoFollow
                     if (autoFollow) Qt.callLater(outScroll.scrollToBottom)
@@ -624,27 +645,27 @@ ColumnLayout {
             }
             ActionButton {
                 text: agyBridge.resumeEnabled ? "MEMORIA: ON" : "MEMORIA: OFF"
-                accent: agyBridge.resumeEnabled ? "#22D3EE" : "#64748B"
+                accent: agyBridge.resumeEnabled ? Theme.jadeGlow : Theme.textDim
                 active: agyBridge.resumeEnabled
-                implicitWidth: 112
-                implicitHeight: 28
-                fontSize: 10
+                implicitWidth: 104
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: agyBridge.setResumeEnabled(!agyBridge.resumeEnabled)
             }
             ActionButton {
                 text: "Nueva sesión"
-                accent: "#38BDF8"
-                implicitWidth: 102
-                implicitHeight: 28
-                fontSize: 10
+                accent: Theme.jadeSoft
+                implicitWidth: 96
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: agyBridge.newSession()
             }
             ActionButton {
                 text: "Portapapeles →"
-                accent: "#818CF8"
-                implicitWidth: 116
-                implicitHeight: 28
-                fontSize: 10
+                accent: Theme.sageMuted
+                implicitWidth: 106
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: {
                     var clip = deviceCtrl.readClipboard()
                     if (clip && clip.length > 0) {
@@ -655,11 +676,11 @@ ColumnLayout {
             }
             Item { Layout.fillWidth: true }
             ActionButton {
-                text: "Abrir TUI en Konsole"
-                accent: "#38BDF8"
-                implicitWidth: 152
-                implicitHeight: 28
-                fontSize: 10
+                text: "TUI en Konsole"
+                accent: Theme.jadeGlow
+                implicitWidth: 118
+                implicitHeight: 26
+                fontSize: 9
                 onClicked: agyBridge.openAgyTerminal()
             }
         }

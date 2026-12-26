@@ -1,25 +1,29 @@
 import QtQuick
 import QtQuick.Layouts
+import "../theme"
 import "../components"
 
 ColumnLayout {
     id: root
-    spacing: 12
+    spacing: 10
 
-    // Row 1: Sparklines & thermal sensors
+    // Row 1: Oscilloscope traces & 3BP vertical thermal columns
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: false
-        Layout.preferredHeight: 184
-        Layout.minimumHeight: 175
-        Layout.maximumHeight: 200
-        spacing: 12
+        Layout.preferredHeight: 196
+        Layout.minimumHeight: 186
+        Layout.maximumHeight: 210
+        spacing: 10
 
         HudPanel {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            code: "04-A"
             title: "Histórico en Tiempo Real"
-            subtitle: "Carga: " + sysMon.loadAvg
+            subtitle: "LOAD " + sysMon.loadAvg
+            accent: Theme.jadeGlow
+            pad: 10
 
             RowLayout {
                 Layout.fillWidth: true
@@ -29,78 +33,91 @@ ColumnLayout {
                 Sparkline {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: 112
+                    Layout.preferredHeight: 120
                     values: sysMon.cpuHistory
                     label: "CPU %"
                     rightText: Math.round(sysMon.cpuPercent) + "%"
-                    lineColor: "#22D3EE"
+                    lineColor: Theme.jadeGlow
                 }
 
                 Sparkline {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: 112
+                    Layout.preferredHeight: 120
                     values: sysMon.ramHistory
                     label: "RAM %"
-                    rightText: sysMon.ramUsedGb.toFixed(1) + " / " + Math.round(sysMon.ramTotalGb) + " GB"
-                    lineColor: "#818CF8"
+                    rightText: sysMon.ramUsedGb.toFixed(1) + "/" + Math.round(sysMon.ramTotalGb) + "G"
+                    lineColor: Theme.sageMuted
                 }
 
                 Sparkline {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: 112
+                    Layout.preferredHeight: 120
                     values: sysMon.netHistory
                     autoScale: true
-                    label: "RED K/s"
+                    label: "RED K/S"
                     rightText: "↓" + sysMon.netDownKbps.toFixed(0) + " ↑" + sysMon.netUpKbps.toFixed(0)
-                    lineColor: "#10B981"
+                    lineColor: Theme.ok
                 }
             }
         }
 
+        // 3BP BASEMENT LAB master temperature vertical bars
         HudPanel {
             Layout.fillWidth: false
-            Layout.preferredWidth: 360
-            Layout.minimumWidth: 320
+            Layout.preferredWidth: 310
+            Layout.minimumWidth: 280
             Layout.fillHeight: true
+            code: "04-B"
             title: "Sensores Térmicos"
-            subtitle: "hwmon"
-            accent: "#F59E0B"
+            subtitle: "HWMON"
+            accent: Theme.warn
+            pad: 10
 
-            GridLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.alignment: Qt.AlignVCenter
-                columns: 2
-                rowSpacing: 10
-                columnSpacing: 16
+                Layout.fillHeight: true
+                spacing: 8
 
-                Text { text: "CPU (k10temp)"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 11 }
-                Text {
-                    text: sysMon.cpuTemp > 0 ? sysMon.cpuTemp.toFixed(1) + " °C" : "N/D"
-                    color: sysMon.cpuTemp >= 82 ? "#F43F5E" : (sysMon.cpuTemp >= 70 ? "#F59E0B" : "#22D3EE")
-                    font.family: "JetBrains Mono"; font.pixelSize: 13; font.weight: Font.Bold
+                ThermalBar {
+                    Layout.fillWidth: true
+                    label: "CPU"
+                    value: sysMon.cpuTemp
+                    warnAt: 70
+                    dangerAt: 82
+                }
+                ThermalBar {
+                    Layout.fillWidth: true
+                    label: "GPU"
+                    value: sysMon.gpuTemp
+                    warnAt: 70
+                    dangerAt: 80
+                }
+                ThermalBar {
+                    Layout.fillWidth: true
+                    label: "NVME"
+                    value: sysMon.nvmeTemp
+                    warnAt: 60
+                    dangerAt: 70
                 }
 
-                Text { text: "GPU (amdgpu)"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 11 }
-                Text {
-                    text: sysMon.gpuTemp > 0 ? sysMon.gpuTemp.toFixed(1) + " °C" : "N/D"
-                    color: sysMon.gpuTemp >= 80 ? "#F43F5E" : "#38BDF8"
-                    font.family: "JetBrains Mono"; font.pixelSize: 13; font.weight: Font.Bold
-                }
+                Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.border }
 
-                Text { text: "NVMe SSD"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 11 }
-                Text {
-                    text: sysMon.nvmeTemp > 0 ? sysMon.nvmeTemp.toFixed(1) + " °C" : "N/D"
-                    color: sysMon.nvmeTemp >= 70 ? "#F59E0B" : "#10B981"
-                    font.family: "JetBrains Mono"; font.pixelSize: 13; font.weight: Font.Bold
-                }
-
-                Text { text: "Swap / Disco"; color: "#6E8EAD"; font.family: "JetBrains Mono"; font.pixelSize: 11 }
-                Text {
-                    text: sysMon.swapPercent.toFixed(0) + "% / " + sysMon.diskPercent.toFixed(0) + "%"
-                    color: "#CBE4F9"
-                    font.family: "JetBrains Mono"; font.pixelSize: 12; font.weight: Font.Medium
+                ColumnLayout {
+                    Layout.preferredWidth: 68
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 8
+                    Column {
+                        spacing: 1
+                        Text { text: "SWAP"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                        Text { text: sysMon.swapPercent.toFixed(0) + "%"; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 13; font.weight: Font.Bold }
+                    }
+                    Column {
+                        spacing: 1
+                        Text { text: "DISCO"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                        Text { text: sysMon.diskPercent.toFixed(0) + "%"; color: sysMon.diskPercent >= 90 ? Theme.err : Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 13; font.weight: Font.Bold }
+                    }
                 }
             }
         }
@@ -110,23 +127,25 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        spacing: 12
+        spacing: 10
 
         HudPanel {
             Layout.fillWidth: false
-            Layout.preferredWidth: 390
-            Layout.minimumWidth: 340
+            Layout.preferredWidth: 340
+            Layout.minimumWidth: 300
             Layout.fillHeight: true
+            code: "04-C"
             title: "Núcleos CPU"
             subtitle: sysMon.cpuCount + " hilos"
-            accent: "#38BDF8"
+            accent: Theme.jadeSoft
+            pad: 10
 
             GridLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
+                Layout.alignment: Qt.AlignTop
                 columns: 2
-                rowSpacing: 8
-                columnSpacing: 12
+                rowSpacing: 12
+                columnSpacing: 14
 
                 Repeater {
                     model: sysMon.cpuCores
@@ -134,35 +153,40 @@ ColumnLayout {
                         required property int index
                         required property real modelData
                         Layout.fillWidth: true
-                        spacing: 3
+                        spacing: 4
 
                         RowLayout {
                             Layout.fillWidth: true
                             Text {
-                                text: "H" + index
-                                color: "#6E8EAD"
-                                font.family: "JetBrains Mono"
-                                font.pixelSize: 10
+                                text: "H" + (index < 10 ? "0" + index : index)
+                                color: Theme.textDim
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
                             }
                             Item { Layout.fillWidth: true }
                             Text {
                                 text: Math.round(modelData) + "%"
-                                color: modelData >= 85 ? "#F43F5E" : (modelData >= 65 ? "#F59E0B" : "#CBE4F9")
-                                font.family: "JetBrains Mono"
-                                font.pixelSize: 10
+                                color: modelData >= 85 ? Theme.err : (modelData >= 65 ? Theme.warn : Theme.text)
+                                font.family: Theme.fontMono
+                                font.pixelSize: 9
+                                font.weight: Font.Medium
                             }
                         }
 
                         Rectangle {
                             Layout.fillWidth: true
-                            height: 6
-                            radius: 3
-                            color: "#142437"
+                            height: 8
+                            radius: 0
+                            color: Theme.voidBg
+                            border.width: 1
+                            border.color: Theme.border
                             Rectangle {
-                                height: parent.height
-                                radius: 3
-                                width: parent.width * Math.max(0, Math.min(1, modelData / 100))
-                                color: modelData >= 85 ? "#F43F5E" : (modelData >= 65 ? "#F59E0B" : "#22D3EE")
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 1
+                                width: Math.max(0, (parent.width - 2) * Math.max(0, Math.min(1, modelData / 100)))
+                                color: modelData >= 85 ? Theme.err : (modelData >= 65 ? Theme.warn : Theme.jadeGlow)
                                 Behavior on width { NumberAnimation { duration: 240 } }
                             }
                         }
@@ -170,10 +194,33 @@ ColumnLayout {
                 }
             }
 
+            Item { Layout.fillHeight: true }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                color: Theme.voidBg
+                border.width: 1
+                border.color: Theme.border
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 10
+                    Text { text: "HOST"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                    Text { text: sysMon.hostname; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                    Item { Layout.fillWidth: true }
+                    Text { text: "UPTIME"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 8 }
+                    Text { text: sysMon.uptimeText; color: Theme.jadeGlow; font.family: Theme.fontMono; font.pixelSize: 9; font.weight: Font.Bold }
+                }
+            }
+
             ActionButton {
                 Layout.fillWidth: true
                 text: "Abrir Monitor KDE"
-                accent: "#38BDF8"
+                accent: Theme.jadeGlow
+                implicitHeight: 28
+                fontSize: 9
                 onClicked: appLauncher.systemAction("sys_monitor")
             }
         }
@@ -182,22 +229,23 @@ ColumnLayout {
             id: procPanel
             Layout.fillWidth: true
             Layout.fillHeight: true
+            code: "04-D"
             title: "Procesos Principales (RAM)"
-            subtitle: "SIGTERM seguro · guardia crítica"
-            accent: "#22D3EE"
+            subtitle: "SIGTERM · guardia crítica"
+            accent: Theme.jadeGlow
+            pad: 10
             property int pendingPid: -1
             property string pendingName: ""
 
-            // Critical process kill confirmation strip
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: false
-                Layout.preferredHeight: 34
+                Layout.preferredHeight: 32
                 visible: procPanel.pendingPid > 0
-                radius: 5
-                color: "#22180A"
+                radius: 0
+                color: Theme.warnWell
                 border.width: 1
-                border.color: "#F59E0B"
+                border.color: Theme.warn
 
                 RowLayout {
                     anchors.fill: parent
@@ -207,18 +255,19 @@ ColumnLayout {
                     Text {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: "⚠ Proceso crítico: " + procPanel.pendingName + " (PID " + procPanel.pendingPid + ")"
-                        color: "#FEF3C7"
-                        font.family: "JetBrains Mono"
-                        font.pixelSize: 10
+                        text: "PROCESO CRÍTICO: " + procPanel.pendingName + " (PID " + procPanel.pendingPid + ")"
+                        color: Theme.warnBright
+                        font.family: Theme.fontMono
+                        font.pixelSize: 9
                     }
                     ActionButton {
                         text: "Confirmar cierre"
-                        accent: "#F59E0B"
+                        accent: Theme.warn
                         active: true
-                        implicitWidth: 118
-                        implicitHeight: 24
-                        fontSize: 9
+                        invertedActive: true
+                        implicitWidth: 112
+                        implicitHeight: 22
+                        fontSize: 8
                         onClicked: {
                             sysMon.terminateProcess(procPanel.pendingPid, true)
                             procPanel.pendingPid = -1
@@ -227,9 +276,9 @@ ColumnLayout {
                     }
                     ActionButton {
                         text: "Cancelar"
-                        implicitWidth: 70
-                        implicitHeight: 24
-                        fontSize: 9
+                        implicitWidth: 66
+                        implicitHeight: 22
+                        fontSize: 8
                         onClicked: {
                             procPanel.pendingPid = -1
                             procPanel.pendingName = ""
@@ -241,11 +290,11 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                Text { Layout.preferredWidth: 66; text: "PID"; color: "#5E7B98"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
-                Text { Layout.fillWidth: true; text: "PROCESO"; color: "#5E7B98"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
-                Text { Layout.preferredWidth: 72; horizontalAlignment: Text.AlignRight; text: "CPU"; color: "#5E7B98"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
-                Text { Layout.preferredWidth: 86; horizontalAlignment: Text.AlignRight; text: "RAM"; color: "#5E7B98"; font.family: "JetBrains Mono"; font.pixelSize: 10 }
-                Item { Layout.preferredWidth: 74 }
+                Text { Layout.preferredWidth: 64; text: "PID"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { Layout.fillWidth: true; text: "PROCESO"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { Layout.preferredWidth: 66; horizontalAlignment: Text.AlignRight; text: "CPU"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Text { Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight; text: "RAM"; color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9 }
+                Item { Layout.preferredWidth: 70 }
             }
 
             Flickable {
@@ -258,18 +307,18 @@ ColumnLayout {
                 ColumnLayout {
                     id: procCol
                     width: parent.width
-                    spacing: 4
+                    spacing: 3
 
                     Repeater {
                         model: sysMon.topProcesses
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
-                            implicitHeight: 30
-                            radius: 5
-                            color: "#09111B"
+                            implicitHeight: 28
+                            radius: 0
+                            color: Theme.voidBg
                             border.width: 1
-                            border.color: "#15263B"
+                            border.color: Theme.border
 
                             RowLayout {
                                 anchors.fill: parent
@@ -278,43 +327,43 @@ ColumnLayout {
                                 spacing: 8
 
                                 Text {
-                                    Layout.preferredWidth: 66
+                                    Layout.preferredWidth: 64
                                     text: modelData.pid
-                                    color: "#6E8EAD"
-                                    font.family: "JetBrains Mono"
-                                    font.pixelSize: 10
+                                    color: Theme.textDim
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
                                 }
                                 Text {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     text: modelData.name
-                                    color: "#EAF4FF"
-                                    font.family: "JetBrains Mono"
-                                    font.pixelSize: 11
+                                    color: Theme.textBright
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 10
                                 }
                                 Text {
-                                    Layout.preferredWidth: 72
+                                    Layout.preferredWidth: 66
                                     horizontalAlignment: Text.AlignRight
                                     text: modelData.cpu.toFixed(1) + "%"
-                                    color: modelData.cpu >= 50 ? "#F59E0B" : "#9EC0DF"
-                                    font.family: "JetBrains Mono"
-                                    font.pixelSize: 10
+                                    color: modelData.cpu >= 50 ? Theme.warn : Theme.textSoft
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
                                 }
                                 Text {
-                                    Layout.preferredWidth: 86
+                                    Layout.preferredWidth: 80
                                     horizontalAlignment: Text.AlignRight
                                     text: modelData.memMb.toFixed(0) + " MB"
-                                    color: "#22D3EE"
-                                    font.family: "JetBrains Mono"
-                                    font.pixelSize: 10
+                                    color: Theme.jadeGlow
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
                                 }
                                 ActionButton {
                                     text: modelData.critical ? "Crítico" : "Cerrar"
                                     danger: true
-                                    accent: modelData.critical ? "#F59E0B" : "#F43F5E"
-                                    implicitWidth: 68
-                                    implicitHeight: 22
-                                    fontSize: 9
+                                    accent: modelData.critical ? Theme.warn : Theme.err
+                                    implicitWidth: 64
+                                    implicitHeight: 20
+                                    fontSize: 8
                                     onClicked: {
                                         if (modelData.critical) {
                                             procPanel.pendingPid = modelData.pid

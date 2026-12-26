@@ -1,25 +1,29 @@
 import QtQuick
+import "../theme"
 
+// Precision oscilloscope trace inspired by 3BP BASEMENT LAB waveform monitors.
 Item {
     id: root
     property var values: []
     property real maxValue: 100
     property bool autoScale: false
-    property color lineColor: "#22D3EE"
+    property color lineColor: Theme.jadeGlow
     property string label: ""
     property string rightText: ""
 
-    implicitHeight: 54
+    readonly property color effColor: Theme.calmAccent(lineColor)
+
+    implicitHeight: 56
     implicitWidth: 200
 
     onValuesChanged: canvas.requestPaint()
 
     Rectangle {
         anchors.fill: parent
-        color: "#09111B"
-        border.color: "#15283E"
+        color: Theme.voidBg
+        border.color: Theme.border
         border.width: 1
-        radius: 5
+        radius: 0
 
         Canvas {
             id: canvas
@@ -31,6 +35,20 @@ Item {
                 var ctx = getContext("2d")
                 ctx.reset()
                 var vals = root.values || []
+
+                // Hairline calibration grid (always visible even before data arrives)
+                ctx.strokeStyle = Theme.surface
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(0, height * 0.25); ctx.lineTo(width, height * 0.25)
+                ctx.moveTo(0, height * 0.50); ctx.lineTo(width, height * 0.50)
+                ctx.moveTo(0, height * 0.75); ctx.lineTo(width, height * 0.75)
+                for (var vx = 1; vx < 6; vx++) {
+                    var gx = width * (vx / 6)
+                    ctx.moveTo(gx, 0); ctx.lineTo(gx, height)
+                }
+                ctx.stroke()
+
                 if (vals.length < 2) return
 
                 var topVal = root.maxValue
@@ -42,14 +60,6 @@ Item {
                     topVal = topVal * 1.15
                 }
 
-                // Grid line
-                ctx.strokeStyle = "#16293F"
-                ctx.lineWidth = 1
-                ctx.beginPath()
-                ctx.moveTo(0, height * 0.5)
-                ctx.lineTo(width, height * 0.5)
-                ctx.stroke()
-
                 var step = width / (vals.length - 1)
                 ctx.beginPath()
                 for (var i = 0; i < vals.length; i++) {
@@ -59,44 +69,47 @@ Item {
                     if (i === 0) ctx.moveTo(x, y)
                     else ctx.lineTo(x, y)
                 }
-                ctx.strokeStyle = root.lineColor
-                ctx.lineWidth = 1.6
+                ctx.strokeStyle = root.effColor
+                ctx.lineWidth = 1.4
                 ctx.stroke()
 
-                // Soft fill
+                // Soft under-trace wash
                 ctx.lineTo(width, height)
                 ctx.lineTo(0, height)
                 ctx.closePath()
-                ctx.fillStyle = root.lineColor
-                ctx.globalAlpha = 0.14
+                ctx.fillStyle = root.effColor
+                ctx.globalAlpha = 0.12
                 ctx.fill()
             }
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
         }
 
+        // Top-left header label
         Text {
             visible: root.label.length > 0
             anchors.left: parent.left
             anchors.top: parent.top
-            anchors.leftMargin: 8
+            anchors.leftMargin: 7
             anchors.topMargin: 4
             text: root.label.toUpperCase()
-            color: "#6E8EAD"
-            font.family: "Exo 2"
-            font.pixelSize: 9
-            font.letterSpacing: 1.0
+            color: Theme.textMuted
+            font.family: Theme.fontDisplay
+            font.pixelSize: 8
+            font.weight: Font.DemiBold
+            font.letterSpacing: 1.2
         }
 
+        // Top-right numeric readout
         Text {
             visible: root.rightText.length > 0
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.rightMargin: 8
+            anchors.rightMargin: 7
             anchors.topMargin: 4
             text: root.rightText
-            color: root.lineColor
-            font.family: "JetBrains Mono"
+            color: root.effColor
+            font.family: Theme.fontMono
             font.pixelSize: 9
             font.weight: Font.Medium
         }

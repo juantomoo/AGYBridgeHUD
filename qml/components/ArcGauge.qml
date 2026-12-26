@@ -1,5 +1,7 @@
 import QtQuick
+import "../theme"
 
+// Segmented radial cryo dial inspired by 3BP BASEMENT LAB master temperature gauges.
 Item {
     id: root
     property real value: 0
@@ -7,24 +9,25 @@ Item {
     property string label: ""
     property string valueText: Math.round(value) + "%"
     property string subText: ""
-    property color accent: "#22D3EE"
-    property color warnColor: "#F59E0B"
-    property color dangerColor: "#F43F5E"
+    property color accent: Theme.jadeGlow
+    property color warnColor: Theme.warn
+    property color dangerColor: Theme.err
     property bool invertWarning: false
 
-    implicitWidth: 108
-    implicitHeight: 112
+    implicitWidth: 112
+    implicitHeight: 114
 
+    readonly property color effAccent: Theme.calmAccent(accent)
     readonly property real norm: Math.max(0, Math.min(1, maxValue > 0 ? value / maxValue : 0))
     readonly property color activeColor: {
         if (invertWarning) {
             if (norm <= 0.15) return dangerColor
             if (norm <= 0.30) return warnColor
-            return accent
+            return effAccent
         } else {
             if (norm >= 0.90) return dangerColor
             if (norm >= 0.75) return warnColor
-            return accent
+            return effAccent
         }
     }
 
@@ -42,32 +45,52 @@ Item {
             ctx.reset()
             var cx = width / 2
             var cy = height / 2
-            var r = Math.min(cx, cy) - 9
+            var outerR = Math.min(cx, cy) - 4
+            var segOuter = outerR - 6
+            var segInner = segOuter - 8
+            var innerRing = segInner - 5
+
             var start = Math.PI * 0.75
             var sweep = Math.PI * 1.5
+            var segments = 32
+            var filled = Math.round(root.norm * segments)
 
-            // Background track
+            // Outer hairline calibration arc
             ctx.beginPath()
-            ctx.arc(cx, cy, r, start, start + sweep, false)
-            ctx.strokeStyle = "#172A40"
-            ctx.lineWidth = 7
-            ctx.lineCap = "round"
+            ctx.arc(cx, cy, outerR, start, start + sweep, false)
+            ctx.strokeStyle = Theme.borderStrong
+            ctx.lineWidth = 1
             ctx.stroke()
 
-            // Active arc
-            if (root.norm > 0.005) {
+            // Degree calibration ticks (9 major dots)
+            for (var t = 0; t <= 8; t++) {
+                var ta = start + sweep * (t / 8)
+                var tx = cx + (outerR + 0.5) * Math.cos(ta)
+                var ty = cy + (outerR + 0.5) * Math.sin(ta)
+                ctx.fillStyle = (t / 8 <= root.norm + 0.02) ? root.activeColor : Theme.hairline
+                ctx.fillRect(tx - 1, ty - 1, 2, 2)
+            }
+
+            // Segmented radial bars (iconic 3BP cryo gauge)
+            for (var i = 0; i < segments; i++) {
+                var frac = i / Math.max(1, segments - 1)
+                var ang = start + frac * sweep
+                var cosA = Math.cos(ang)
+                var sinA = Math.sin(ang)
                 ctx.beginPath()
-                ctx.arc(cx, cy, r, start, start + sweep * root.norm, false)
-                ctx.strokeStyle = root.activeColor
-                ctx.lineWidth = 7
-                ctx.lineCap = "round"
+                ctx.moveTo(cx + segInner * cosA, cy + segInner * sinA)
+                ctx.lineTo(cx + segOuter * cosA, cy + segOuter * sinA)
+                ctx.lineWidth = 2.4
+                ctx.strokeStyle = i < filled ? root.activeColor : Theme.surfaceAlt
                 ctx.stroke()
             }
 
-            // Inner hairline ring
+            // Recessed inner disc
             ctx.beginPath()
-            ctx.arc(cx, cy, r - 9, start, start + sweep, false)
-            ctx.strokeStyle = "#122337"
+            ctx.arc(cx, cy, innerRing, 0, Math.PI * 2, false)
+            ctx.fillStyle = Theme.voidBg
+            ctx.fill()
+            ctx.strokeStyle = Theme.borderStrong
             ctx.lineWidth = 1
             ctx.stroke()
         }
@@ -84,9 +107,9 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.valueText
-            color: "#EAF4FF"
-            font.family: "JetBrains Mono"
-            font.pixelSize: 16
+            color: Theme.textBright
+            font.family: Theme.fontMono
+            font.pixelSize: 15
             font.weight: Font.Bold
         }
 
@@ -94,19 +117,19 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.label.toUpperCase()
             color: root.activeColor
-            font.family: "Exo 2"
-            font.pixelSize: 9
+            font.family: Theme.fontDisplay
+            font.pixelSize: 8
             font.weight: Font.DemiBold
-            font.letterSpacing: 1.1
+            font.letterSpacing: 1.3
         }
 
         Text {
             visible: root.subText.length > 0
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.subText
-            color: "#6E8EAD"
-            font.family: "JetBrains Mono"
-            font.pixelSize: 9
+            color: Theme.textDim
+            font.family: Theme.fontMono
+            font.pixelSize: 8
         }
     }
 }

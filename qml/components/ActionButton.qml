@@ -1,56 +1,81 @@
 import QtQuick
+import "../theme"
 
+// Sharp brutalist Silo/3BP tactile button with optional inverted active state.
 Rectangle {
     id: root
     property string text: ""
     property string badge: ""
-    property color accent: "#22D3EE"
+    property color accent: Theme.jadeGlow
     property bool active: false
     property bool danger: false
     property bool muted: false
+    property bool invertedActive: false
     property int fontSize: 11
 
     signal clicked()
 
-    implicitHeight: 34
-    implicitWidth: Math.max(88, labelRow.implicitWidth + 24)
-    radius: 6
-    opacity: muted ? 0.45 : 1.0
+    implicitHeight: 32
+    implicitWidth: Math.max(76, labelRow.implicitWidth + 22)
+    radius: 1
+    opacity: muted ? 0.40 : 1.0
 
-    readonly property color effectiveAccent: danger ? "#F43F5E" : accent
+    readonly property color effectiveAccent: danger ? Theme.err : Theme.calmAccent(accent)
 
     color: {
-        if (mouse.pressed) return Qt.rgba(effectiveAccent.r, effectiveAccent.g, effectiveAccent.b, 0.28)
-        if (active) return Qt.rgba(effectiveAccent.r, effectiveAccent.g, effectiveAccent.b, 0.20)
-        if (mouse.containsMouse) return Qt.rgba(effectiveAccent.r, effectiveAccent.g, effectiveAccent.b, 0.12)
-        return "#101B2C"
+        if (invertedActive && active) return Theme.text
+        if (mouse.pressed) return Qt.rgba(effectiveAccent.r, effectiveAccent.g, effectiveAccent.b, 0.30)
+        if (active) return Qt.rgba(effectiveAccent.r, effectiveAccent.g, effectiveAccent.b, 0.18)
+        if (mouse.containsMouse) return Theme.surfaceAlt
+        return Theme.surface
     }
     border.width: 1
-    border.color: (active || mouse.containsMouse || danger) ? effectiveAccent : "#1E3550"
+    border.color: {
+        if (invertedActive && active) return Theme.text
+        if (active || mouse.containsMouse) return effectiveAccent
+        if (danger) return Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.58)
+        return Theme.borderStrong
+    }
 
-    Behavior on color { ColorAnimation { duration: 120 } }
-    Behavior on border.color { ColorAnimation { duration: 120 } }
+    Behavior on color { ColorAnimation { duration: 110 } }
+    Behavior on border.color { ColorAnimation { duration: 110 } }
+
+    // Left edge precision stripe on active non-inverted buttons
+    Rectangle {
+        visible: root.active && !root.invertedActive
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 2
+        color: root.effectiveAccent
+    }
 
     Row {
         id: labelRow
         anchors.centerIn: parent
-        spacing: 7
+        spacing: 6
 
         Text {
             visible: root.badge.length > 0
             text: root.badge
-            color: root.effectiveAccent
-            font.family: "JetBrains Mono"
-            font.pixelSize: root.fontSize - 1
+            color: (root.invertedActive && root.active) ? Theme.textInvert : root.effectiveAccent
+            font.family: Theme.fontMono
+            font.pixelSize: Math.max(8, root.fontSize - 1)
             font.weight: Font.Bold
         }
 
         Text {
             text: root.text
-            color: root.danger ? "#FFE4E8" : (root.active ? "#F0F9FF" : "#CBE0F5")
-            font.family: "Noto Sans"
+            color: {
+                if (root.invertedActive && root.active) return Theme.textInvert
+                if (root.danger) return Theme.errBright
+                if (root.active) return Theme.textBright
+                return Theme.textSoft
+            }
+            font.family: Theme.fontDisplay
             font.pixelSize: root.fontSize
-            font.weight: (root.active || root.danger) ? Font.DemiBold : Font.Normal
+            font.weight: (root.active || root.danger) ? Font.DemiBold : Font.Medium
+            font.letterSpacing: 0.5
         }
     }
 

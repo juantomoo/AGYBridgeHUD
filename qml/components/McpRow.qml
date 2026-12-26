@@ -74,6 +74,7 @@ Rectangle {
 
         ActionButton {
             text: root.serverEnabled ? "ACTIVO" : "OFF"
+            tip: root.serverEnabled ? "Desactivar servidor MCP «" + root.serverName + "» en AGY." : "Activar servidor MCP «" + root.serverName + "» en AGY."
             accent: root.serverEnabled ? Theme.jadeGlow : Theme.textDim
             active: root.serverEnabled
             implicitWidth: 82
@@ -81,5 +82,11 @@ Rectangle {
             fontSize: 9
             onClicked: root.toggled(root.serverName, !root.serverEnabled)
         }
+    }
+
+    HoverHandler { id: rowHover }
+    HudTip {
+        visible: rowHover.hovered
+        text: "Servidor MCP «" + root.serverName + "» (" + root.serverType.toUpperCase() + "): " + (root.commandText || "sin comando")
     }
 }

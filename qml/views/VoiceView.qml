@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import "../theme"
 import "../components"
 
+// VZ-05 VOZ: Enlace de voz offline Xisqua (Vosk wake + Whisper ES + Piper neural).
 FocusStage {
     id: root
     property int activeModule: 0
@@ -31,19 +32,18 @@ FocusStage {
     currentIndex: root.activeModule
     onModuleChanged: (idx) => { root.activeModule = idx }
     modules: [
-        { code: "06-A", title: "Enlace de Voz",   icon: "voice",    metric: voiceCtrl.running ? "ON" : "OFF", accent: root.stateColor(), comp: compLive },
-        { code: "06-B", title: "Personalización", icon: "settings", metric: voiceCtrl.assistantName.toUpperCase(), accent: Theme.sageMuted, comp: compConfig }
+        { code: "05-A", title: "Enlace de Voz",   icon: "voice",    metric: voiceCtrl.running ? "ON" : "OFF", accent: root.stateColor(), comp: compLive, tip: "05-A Enlace de Voz: retícula en vivo, nivel de micrófono, activación manual y prueba de comandos." },
+        { code: "05-B", title: "Personalización", icon: "settings", metric: voiceCtrl.assistantName.toUpperCase(), accent: Theme.sageMuted, comp: compConfig, tip: "05-B Personalización: nombre, pronunciación, frases wake, sensibilidad VAD y voz neural Piper." }
     ]
 
-    // ---------- 06-A: Centralized Voice Reticle & Live Activity ----------
     Component {
         id: compLive
         HudPanel {
-            code: "06-A"
+            code: "05-A"
             title: "Asistente de Voz · " + voiceCtrl.assistantName + " (" + voiceCtrl.pronunciation + ")"
             subtitle: voiceCtrl.modelReady ? "Vosk wake + Whisper ES + Piper neural" : "Modelo no encontrado"
-            accent: root.stateColor()
-            pad: 16
+            tip: "05-A Enlace de Voz: escucha ligera local que ejecuta acciones PC al instante y delega consultas complejas a AGY."
+            accent: root.stateColor(); pad: 16
 
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: 34; visible: mediaCtrl.micMuted
@@ -52,36 +52,24 @@ FocusStage {
                     anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10; spacing: 10
                     HudIcon { name: "mic-off"; width: 15; height: 15; color: Theme.warn }
                     Text { Layout.fillWidth: true; text: "MICRÓFONO SILENCIADO — ACTÍVALO PARA USAR «HOLA " + voiceCtrl.assistantName.toUpperCase() + "»."; color: Theme.warnBright; font.family: Theme.fontMono; font.pixelSize: 10 }
-                    ActionButton { iconName: "mic"; text: "Activar"; accent: Theme.warn; active: true; invertedActive: true; implicitHeight: 24; fontSize: 9; onClicked: mediaCtrl.toggleMicMute() }
+                    ActionButton { iconName: "mic"; text: "Activar"; tip: "Desmutear micrófono del sistema (PipeWire)."; accent: Theme.warn; active: true; invertedActive: true; implicitHeight: 24; fontSize: 9; onClicked: mediaCtrl.toggleMicMute() }
                 }
             }
 
             RowLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 22
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 22
 
-                // Large showcase Silo/3BP lock reticle
                 Item {
-                    Layout.preferredWidth: 230
-                    Layout.preferredHeight: 230
-                    Layout.alignment: Qt.AlignVCenter
-
+                    Layout.preferredWidth: 230; Layout.preferredHeight: 230; Layout.alignment: Qt.AlignVCenter
                     Canvas {
-                        id: reticle
-                        anchors.fill: parent
+                        id: reticle; anchors.fill: parent
                         readonly property color col: root.stateColor()
                         onColChanged: requestPaint()
                         onPaint: {
-                            var ctx = getContext("2d")
-                            ctx.reset()
-                            var cx = width / 2
-                            var cy = height / 2
-                            var r = 92
-
+                            var ctx = getContext("2d"); ctx.reset()
+                            var cx = width / 2; var cy = height / 2; var r = 92
                             ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.strokeStyle = Theme.borderStrong; ctx.lineWidth = 1.2; ctx.stroke()
                             ctx.beginPath(); ctx.setLineDash([3, 7]); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.globalAlpha = 0.4; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1.0
-
                             ctx.strokeStyle = col; ctx.lineWidth = 1.8
                             ctx.beginPath()
                             ctx.moveTo(cx - r - 14, cy); ctx.lineTo(cx - r + 14, cy)
@@ -89,21 +77,15 @@ FocusStage {
                             ctx.moveTo(cx, cy - r - 14); ctx.lineTo(cx, cy - r + 14)
                             ctx.moveTo(cx, cy + r - 14); ctx.lineTo(cx, cy + r + 14)
                             ctx.stroke()
-
                             ctx.beginPath()
                             for (var i = 0; i < 6; i++) {
                                 var ang = (Math.PI / 3) * i - Math.PI / 2
-                                var hx = cx + 66 * Math.cos(ang)
-                                var hy = cy + 66 * Math.sin(ang)
+                                var hx = cx + 66 * Math.cos(ang); var hy = cy + 66 * Math.sin(ang)
                                 if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy)
                             }
                             ctx.closePath()
-                            ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, 0.12)
-                            ctx.fill()
-                            ctx.lineWidth = 1.6
-                            ctx.strokeStyle = col
-                            ctx.stroke()
-
+                            ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, 0.12); ctx.fill()
+                            ctx.lineWidth = 1.6; ctx.strokeStyle = col; ctx.stroke()
                             ctx.strokeStyle = Theme.text; ctx.globalAlpha = 0.55; ctx.lineWidth = 1.2
                             var b = 18
                             ctx.beginPath()
@@ -115,26 +97,20 @@ FocusStage {
                         }
                         Component.onCompleted: requestPaint()
                     }
-
                     Column {
-                        anchors.centerIn: parent
-                        spacing: 6
+                        anchors.centerIn: parent; spacing: 6
                         HudIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "voice"; width: 22; height: 22; color: root.stateColor() }
                         Text { anchors.horizontalCenter: parent.horizontalCenter; text: voiceCtrl.assistantName.toUpperCase(); color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 16; font.weight: Font.Bold; font.letterSpacing: 2.0 }
                     }
-
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: voiceCtrl.triggerNow() }
+                    MouseArea { id: orbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: voiceCtrl.triggerNow() }
+                    HudTip { visible: orbMouse.containsMouse; text: "Haz clic en la retícula para hablar una orden directamente sin decir «Hola " + voiceCtrl.assistantName + "»." }
                 }
 
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 12
-
+                    Layout.fillWidth: true; Layout.fillHeight: true; spacing: 12
                     Text { text: root.stateLabel(); color: root.stateColor(); font.family: Theme.fontDisplay; font.pixelSize: 20; font.weight: Font.Bold; font.letterSpacing: 1.5 }
                     Text { Layout.fillWidth: true; elide: Text.ElideRight; text: voiceCtrl.livePartial ? ("OIGO: «" + voiceCtrl.livePartial + "»") : voiceCtrl.statusDetail; color: Theme.textSoft; font.family: Theme.fontMono; font.pixelSize: 12 }
 
-                    // Live audio bar
                     Rectangle {
                         Layout.fillWidth: true; height: 12; color: Theme.voidBg; border.width: 1; border.color: Theme.border
                         Rectangle {
@@ -144,6 +120,8 @@ FocusStage {
                             Behavior on width { NumberAnimation { duration: 100 } }
                         }
                         Rectangle { x: parent.width * Math.max(0, Math.min(1, voiceCtrl.vadThreshold / 3000)); width: 2; height: parent.height + 6; y: -3; color: Theme.warn }
+                        HoverHandler { id: vuHover }
+                        HudTip { visible: vuHover.hovered; text: "Energía actual del micrófono (RMS=" + voiceCtrl.audioLevel + "). La marca ámbar indica el umbral VAD (" + voiceCtrl.vadThreshold + ")." }
                     }
 
                     RowLayout {
@@ -151,14 +129,14 @@ FocusStage {
                         ActionButton {
                             iconName: voiceCtrl.running ? "stop" : "mic"
                             text: voiceCtrl.running ? "DETENER ESCUCHA" : "ACTIVAR «HOLA " + voiceCtrl.assistantName.toUpperCase() + "»"
-                            accent: voiceCtrl.running ? Theme.err : Theme.ok
-                            active: voiceCtrl.running
+                            tip: voiceCtrl.running ? "Detener el worker de voz (pasa a 0% CPU / 0 MB RAM)." : "Iniciar escucha continua en segundo plano para la frase wake."
+                            accent: voiceCtrl.running ? Theme.err : Theme.ok; active: voiceCtrl.running
                             implicitHeight: 36; fontSize: 10
                             onClicked: voiceCtrl.toggleListening()
                         }
-                        ActionButton { iconName: "voice"; text: "Hablar"; accent: Theme.warn; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.triggerNow() }
-                        ActionButton { iconName: "music"; text: "Alerta"; accent: Theme.jadeGlow; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testChime() }
-                        ActionButton { iconName: "vol"; text: "Probar voz"; accent: Theme.sageMuted; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testSpeech() }
+                        ActionButton { iconName: "voice"; text: "Hablar"; tip: "Activar escucha de comando ahora mismo (salta wake-word)."; accent: Theme.warn; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.triggerNow() }
+                        ActionButton { iconName: "music"; text: "Alerta"; tip: "Reproducir el tono de activación sintetizado."; accent: Theme.jadeGlow; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testChime() }
+                        ActionButton { iconName: "vol"; text: "Probar voz"; tip: "Reproducir un saludo con la voz neural Piper seleccionada."; accent: Theme.sageMuted; implicitHeight: 36; fontSize: 10; onClicked: voiceCtrl.testSpeech() }
                     }
 
                     RowLayout {
@@ -182,12 +160,9 @@ FocusStage {
                     }
 
                     Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
+                        Layout.fillWidth: true; elide: Text.ElideRight
                         text: "Rápidas: «reproduce la música» · «pausa» · «abre Strawberry» · «cierra Strawberry» · «abre calculadora» · «brillo al 70» · «modo enfoque»"
-                        color: Theme.textDim
-                        font.family: Theme.fontMono
-                        font.pixelSize: 9
+                        color: Theme.textDim; font.family: Theme.fontMono; font.pixelSize: 9
                     }
 
                     RowLayout {
@@ -195,8 +170,7 @@ FocusStage {
                         Rectangle {
                             Layout.fillWidth: true; implicitHeight: 40; color: Theme.voidBg; border.width: 1; border.color: simInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
                             TextInput {
-                                id: simInput
-                                anchors.fill: parent; anchors.margins: 10
+                                id: simInput; anchors.fill: parent; anchors.margins: 10
                                 color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12
                                 verticalAlignment: TextInput.AlignVCenter; clip: true
                                 Keys.onReturnPressed: { if (simInput.text.trim()) { voiceCtrl.simulateCommand(simInput.text); simInput.text = "" } }
@@ -204,7 +178,10 @@ FocusStage {
                             }
                         }
                         ActionButton {
-                            iconName: "send"; text: "Probar"; accent: Theme.jadeGlow; active: true; invertedActive: true; implicitWidth: 96; implicitHeight: 40; fontSize: 10
+                            iconName: "send"; text: "Probar"
+                            tip: "Enviar el texto escrito por el mismo enrutador que las órdenes de voz."
+                            accent: Theme.jadeGlow; active: true; invertedActive: true
+                            implicitWidth: 96; implicitHeight: 40; fontSize: 10
                             onClicked: { if (simInput.text.trim()) { voiceCtrl.simulateCommand(simInput.text); simInput.text = "" } }
                         }
                     }
@@ -213,49 +190,47 @@ FocusStage {
         }
     }
 
-    // ---------- 06-B: Spacious Voice & Neural TTS Configuration ----------
     Component {
         id: compConfig
         HudPanel {
-            code: "06-B"
-            title: "Personalización de Voz"
-            subtitle: "config/voice.json · Piper TTS neural offline"
-            accent: Theme.sageMuted
-            pad: 20
+            code: "05-B"; title: "Personalización de Voz"; subtitle: "config/voice.json · Piper TTS neural offline"
+            tip: "05-B Personalización: ajusta la identidad, detección wake y síntesis de voz de tu asistente."
+            accent: Theme.sageMuted; pad: 20
 
             GridLayout {
-                Layout.fillWidth: true
-                Layout.maximumWidth: 920
-                columns: 2
-                rowSpacing: 14
-                columnSpacing: 20
+                Layout.fillWidth: true; Layout.maximumWidth: 920
+                columns: 2; rowSpacing: 14; columnSpacing: 20
 
                 Text { text: "NOMBRE IA"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: 36; color: Theme.voidBg; border.width: 1; border.color: nameInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
                     TextInput { id: nameInput; anchors.fill: parent; anchors.margins: 9; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; verticalAlignment: TextInput.AlignVCenter; clip: true; text: voiceCtrl.assistantName }
+                    HoverHandler { id: nh }
+                    HudTip { visible: nh.hovered; text: "Nombre visible del asistente en la interfaz y en las instrucciones enviadas a AGY." }
                 }
 
                 Text { text: "PRONUNCIACIÓN"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: 36; color: Theme.voidBg; border.width: 1; border.color: pronInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
                     TextInput { id: pronInput; anchors.fill: parent; anchors.margins: 9; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; verticalAlignment: TextInput.AlignVCenter; clip: true; text: voiceCtrl.pronunciation }
+                    HoverHandler { id: prh }
+                    HudTip { visible: prh.hovered; text: "Cómo se escribe fonéticamente el nombre para que el sintetizador lo pronuncie bien (ej. Shiscua)." }
                 }
 
                 Text { text: "FRASES WAKE"; Layout.alignment: Qt.AlignTop; Layout.topMargin: 8; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 Rectangle {
                     Layout.fillWidth: true; implicitHeight: 126; color: Theme.voidBg; border.width: 1; border.color: phrasesInput.activeFocus ? Theme.jadeGlow : Theme.borderStrong
                     TextEdit { id: phrasesInput; anchors.fill: parent; anchors.margins: 10; color: Theme.text; font.family: Theme.fontMono; font.pixelSize: 11; wrapMode: TextEdit.Wrap; clip: true; text: voiceCtrl.wakePhrasesText }
+                    HoverHandler { id: fh }
+                    HudTip { visible: fh.hovered; text: "Variantes separadas por coma reconocidas por Vosk en modo gramática para despertar al asistente." }
                 }
 
                 Text { text: "SENSIBILIDAD VAD"; color: Theme.textMuted; font.family: Theme.fontDisplay; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 1.3 }
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10
                     Slider {
-                        id: vadSlider
-                        from: 100; to: 1500; stepSize: 20
-                        value: voiceCtrl.vadThreshold
-                        Layout.fillWidth: true
+                        id: vadSlider; from: 100; to: 1500; stepSize: 20
+                        value: voiceCtrl.vadThreshold; Layout.fillWidth: true
                         onMoved: voiceCtrl.setVadThreshold(Math.round(value))
                         background: Rectangle {
                             x: vadSlider.leftPadding; y: vadSlider.topPadding + vadSlider.availableHeight / 2 - height / 2
@@ -267,6 +242,8 @@ FocusStage {
                             y: vadSlider.topPadding + vadSlider.availableHeight / 2 - height / 2
                             width: 10; height: 18; color: Theme.textBright; border.color: Theme.warn; border.width: 1
                         }
+                        HoverHandler { id: vh }
+                        HudTip { visible: vh.hovered; text: "Umbral mínimo de volumen (RMS) para detectar voz. Más bajo = más sensible; más alto = ignora ruido de fondo." }
                     }
                     Text { Layout.preferredWidth: 46; text: voiceCtrl.vadThreshold; color: Theme.textBright; font.family: Theme.fontMono; font.pixelSize: 12; font.weight: Font.Bold }
                 }
@@ -278,10 +255,9 @@ FocusStage {
                         model: voiceCtrl.availableVoices
                         delegate: ActionButton {
                             required property var modelData
-                            iconName: "vol"
-                            text: modelData.label
-                            accent: Theme.jadeGlow
-                            active: voiceCtrl.speakVoice === modelData.id
+                            iconName: "vol"; text: modelData.label
+                            tip: "Usar la voz neural offline «" + modelData.label + "» y escuchar una prueba."
+                            accent: Theme.jadeGlow; active: voiceCtrl.speakVoice === modelData.id
                             invertedActive: voiceCtrl.speakVoice === modelData.id
                             implicitWidth: 140; implicitHeight: 36; fontSize: 11
                             onClicked: { voiceCtrl.setSpeakVoice(modelData.id); voiceCtrl.testSpeech() }
@@ -295,28 +271,24 @@ FocusStage {
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
                 ActionButton {
-                    iconName: "music"
-                    text: voiceCtrl.chimeEnabled ? "ALERTA SONORA: ON" : "ALERTA SONORA: OFF"
-                    accent: voiceCtrl.chimeEnabled ? Theme.ok : Theme.textDim
-                    active: voiceCtrl.chimeEnabled
+                    iconName: "music"; text: voiceCtrl.chimeEnabled ? "ALERTA SONORA: ON" : "ALERTA SONORA: OFF"
+                    tip: "Activar o silenciar los sonidos cortos de activación, confirmación y cancelación."
+                    accent: voiceCtrl.chimeEnabled ? Theme.ok : Theme.textDim; active: voiceCtrl.chimeEnabled
                     implicitHeight: 36; fontSize: 10
                     onClicked: voiceCtrl.setChimeEnabled(!voiceCtrl.chimeEnabled)
                 }
                 ActionButton {
-                    iconName: "vol"
-                    text: voiceCtrl.speakReplies ? "RESPUESTA EN VOZ: ON" : "RESPUESTA EN VOZ: OFF"
-                    accent: voiceCtrl.speakReplies ? Theme.jadeGlow : Theme.textDim
-                    active: voiceCtrl.speakReplies
+                    iconName: "vol"; text: voiceCtrl.speakReplies ? "RESPUESTA EN VOZ: ON" : "RESPUESTA EN VOZ: OFF"
+                    tip: "Leer en voz alta las confirmaciones locales y las respuestas finales de AGY."
+                    accent: voiceCtrl.speakReplies ? Theme.jadeGlow : Theme.textDim; active: voiceCtrl.speakReplies
                     implicitHeight: 36; fontSize: 10
                     onClicked: voiceCtrl.setSpeakReplies(!voiceCtrl.speakReplies)
                 }
                 Item { Layout.fillWidth: true }
                 ActionButton {
-                    iconName: "check"
-                    text: "Guardar cambios"
-                    accent: Theme.jadeGlow
-                    active: true
-                    invertedActive: true
+                    iconName: "check"; text: "Guardar cambios"
+                    tip: "Guardar nombre, pronunciación y frases wake en config/voice.json y recargar el worker."
+                    accent: Theme.jadeGlow; active: true; invertedActive: true
                     implicitWidth: 164; implicitHeight: 36; fontSize: 11
                     onClicked: voiceCtrl.saveVoiceSettings(nameInput.text, pronInput.text, phrasesInput.text)
                 }

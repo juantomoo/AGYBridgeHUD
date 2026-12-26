@@ -11,6 +11,7 @@ ColumnLayout {
     // Array of { code, title, icon, metric, accent, comp }
     property var modules: []
     property int currentIndex: 0
+    readonly property bool compact: Boolean(modules && modules.length >= 6)
     signal moduleChanged(int index)
 
     readonly property var activeMod: (modules && modules.length > 0)
@@ -68,9 +69,9 @@ ColumnLayout {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 7
+                        anchors.leftMargin: root.compact ? 6 : 10
+                        anchors.rightMargin: root.compact ? 6 : 10
+                        spacing: root.compact ? 4 : 7
 
                         Text {
                             text: tabRect.modelData.code || ""
@@ -84,8 +85,8 @@ ColumnLayout {
                             visible: Boolean(tabRect.modelData.icon)
                             name: tabRect.modelData.icon || ""
                             color: tabRect.isSel ? Theme.textInvert : (tabMouse.containsMouse ? Theme.textBright : Theme.textMuted)
-                            width: 14
-                            height: 14
+                            width: root.compact ? 12 : 14
+                            height: root.compact ? 12 : 14
                             strokeWidth: 1.8
                         }
 
@@ -95,9 +96,9 @@ ColumnLayout {
                             text: (tabRect.modelData.title || "").toUpperCase()
                             color: tabRect.isSel ? Theme.textInvert : (tabMouse.containsMouse ? Theme.textBright : Theme.textSoft)
                             font.family: Theme.fontDisplay
-                            font.pixelSize: 11
+                            font.pixelSize: root.compact ? 10 : 11
                             font.weight: tabRect.isSel ? Font.Bold : Font.DemiBold
-                            font.letterSpacing: 1.1
+                            font.letterSpacing: root.compact ? 0.4 : 1.1
                         }
 
                         Text {
@@ -105,7 +106,7 @@ ColumnLayout {
                             text: tabRect.modelData.metric || ""
                             color: tabRect.isSel ? Theme.jade : tabRect.modCol
                             font.family: Theme.fontMono
-                            font.pixelSize: 10
+                            font.pixelSize: root.compact ? 9 : 10
                             font.weight: Font.Bold
                         }
                     }
@@ -116,6 +117,11 @@ ColumnLayout {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.select(tabRect.index)
+                    }
+
+                    HudTip {
+                        visible: tabMouse.containsMouse && Boolean(tabRect.modelData.tip || tabRect.modelData.title)
+                        text: tabRect.modelData.tip || ((tabRect.modelData.code ? tabRect.modelData.code + " · " : "") + (tabRect.modelData.title || ""))
                     }
                 }
             }

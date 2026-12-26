@@ -40,12 +40,11 @@ IPC_NAME = os.environ.get("AGY_HUD_IPC", "agy-bridge-hud-ipc")
 MAX_IPC_BYTES = 65536
 
 _TAB_MAP = {
-    "0": 0, "puente": 0, "bridge": 0,
-    "1": 1, "consola": 1, "console": 1, "agy": 1,
-    "2": 2, "mcp": 2, "plugins": 2, "remoto": 2, "conv": 2,
-    "3": 3, "sistema": 3, "system": 3,
-    "4": 4, "debug": 4, "logs": 4,
-    "5": 5, "voz": 5, "voice": 5, "xisqua": 5,
+    "0": 0, "puente": 0, "bridge": 0, "cr-01": 0,
+    "1": 1, "agy": 1, "agy-bridge": 1, "ag-02": 1, "consola": 1, "console": 1, "mcp": 1, "plugins": 1, "remoto": 1, "conv": 1,
+    "2": 2, "sistema": 2, "system": 2, "sy-03": 2,
+    "3": 3, "debug": 3, "logs": 3, "db-04": 3,
+    "4": 4, "voz": 4, "voice": 4, "xisqua": 4, "vz-05": 4,
 }
 
 
@@ -115,7 +114,7 @@ class BridgeHost(QObject):
 
     @pyqtSlot(bool, int)
     def setWindowActivity(self, visible: bool, tab: int) -> None:
-        self._sys_mon.setActivity(visible, int(tab) == 3)
+        self._sys_mon.setActivity(visible, int(tab) == 2)
         self._media.setVisible(visible)
         self._device.setVisible(visible)
         self._agy.setVisible(visible)

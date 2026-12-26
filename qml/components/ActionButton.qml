@@ -15,6 +15,7 @@ Rectangle {
     property bool muted: false
     property bool invertedActive: false
     property int fontSize: 11
+    property string tip: ""
 
     signal clicked()
 
@@ -102,5 +103,10 @@ Rectangle {
         hoverEnabled: true
         cursorShape: root.muted ? Qt.ArrowCursor : Qt.PointingHandCursor
         onClicked: if (!root.muted) root.clicked()
+    }
+
+    HudTip {
+        visible: root.tip.length > 0 && mouse.containsMouse
+        text: root.tip
     }
 }

@@ -76,7 +76,7 @@ def main(argv: list[str]) -> int:
             "Uso: ctl.py <comando> [args]\n"
             "  ping | status | selftest\n"
             "  show | hide | toggle | pin <on|off> | quit\n"
-            "  tab <0-5|puente|consola|mcp|sistema|debug|voz>\n"
+            "  tab <0-4|puente|agy|sistema|debug|voz> (aliases: consola, mcp, plugins, conv)\n"
             "  module <0-8>                    Cambia el módulo enfocado en la vista activa\n"
             "  reload                          Recarga QML segura en vivo\n"
             "  snapshot [ruta.png]             Captura real de la ventana en PNG\n"

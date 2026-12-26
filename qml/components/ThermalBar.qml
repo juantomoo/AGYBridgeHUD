@@ -12,6 +12,7 @@ ColumnLayout {
     property string unit: "°C"
     property real warnAt: 70
     property real dangerAt: 82
+    property string tip: ""
 
     spacing: 4
     Layout.fillHeight: true
@@ -93,5 +94,11 @@ ColumnLayout {
         font.family: Theme.fontMono
         font.pixelSize: 12
         font.weight: Font.Bold
+    }
+
+    HoverHandler { id: hover }
+    HudTip {
+        visible: hover.hovered && root.tip.length > 0
+        text: root.tip
     }
 }

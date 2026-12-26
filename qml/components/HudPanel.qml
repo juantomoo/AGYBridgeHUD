@@ -10,6 +10,7 @@ Rectangle {
     property string code: ""
     property color accent: Theme.jadeGlow
     property int pad: 12
+    property string tip: ""
     default property alias content: body.data
 
     readonly property color effAccent: Theme.calmAccent(accent)
@@ -59,10 +60,18 @@ Rectangle {
 
         // 3BP BASEMENT LAB two-part technical strip header
         Rectangle {
+            id: headerBar
             Layout.fillWidth: true
             Layout.preferredHeight: 24
             visible: root.title.length > 0
             color: Theme.surface
+
+            HoverHandler { id: headerHover }
+
+            HudTip {
+                visible: headerHover.hovered && (root.tip.length > 0 || root.title.length > 0)
+                text: root.tip.length > 0 ? root.tip : (root.code ? root.code + " · " + root.title : root.title)
+            }
 
             Rectangle {
                 anchors.bottom: parent.bottom

@@ -76,6 +76,7 @@ Rectangle {
                 visible: mediaCtrl.players.length > 1
                 iconName: "swap"
                 iconOnly: true
+                tip: "Cambiar reproductor multimedia activo (MPRIS)."
                 accent: Theme.sageMuted
                 implicitWidth: 30
                 implicitHeight: 28
@@ -84,6 +85,7 @@ Rectangle {
             ActionButton {
                 iconName: "prev"
                 iconOnly: true
+                tip: "Pista anterior."
                 implicitWidth: 32
                 implicitHeight: 28
                 muted: !mediaCtrl.hasPlayer
@@ -92,6 +94,7 @@ Rectangle {
             ActionButton {
                 iconName: mediaCtrl.status === "Playing" ? "pause" : "play"
                 iconOnly: true
+                tip: mediaCtrl.status === "Playing" ? "Pausar reproducción." : "Iniciar / reanudar reproducción."
                 accent: mediaCtrl.status === "Playing" ? Theme.ok : Theme.jadeGlow
                 active: mediaCtrl.status === "Playing"
                 invertedActive: mediaCtrl.status === "Playing"
@@ -103,6 +106,7 @@ Rectangle {
             ActionButton {
                 iconName: "next"
                 iconOnly: true
+                tip: "Siguiente pista."
                 implicitWidth: 32
                 implicitHeight: 28
                 muted: !mediaCtrl.hasPlayer
@@ -118,6 +122,7 @@ Rectangle {
             ActionButton {
                 iconName: mediaCtrl.muted ? "vol-mute" : (mediaCtrl.volumePercent < 40 ? "vol-low" : "vol")
                 iconOnly: true
+                tip: mediaCtrl.muted ? "Activar audio del sistema." : "Silenciar audio del sistema."
                 accent: mediaCtrl.muted ? Theme.err : Theme.jadeGlow
                 danger: mediaCtrl.muted
                 implicitWidth: 30
@@ -180,6 +185,7 @@ Rectangle {
         ActionButton {
             iconName: mediaCtrl.micMuted ? "mic-off" : "mic"
             text: mediaCtrl.micMuted ? "OFF" : mediaCtrl.micPercent + "%"
+            tip: mediaCtrl.micMuted ? "Activar micrófono del sistema (PipeWire)." : "Silenciar micrófono del sistema (PipeWire)."
             accent: mediaCtrl.micMuted ? Theme.warn : Theme.jadeGlow
             active: !mediaCtrl.micMuted
             implicitWidth: 68
@@ -187,5 +193,11 @@ Rectangle {
             fontSize: 9
             onClicked: mediaCtrl.toggleMicMute()
         }
+    }
+
+    HoverHandler { id: mediaHover }
+    HudTip {
+        visible: mediaHover.hovered && !mediaCtrl.hasPlayer
+        text: "Barra Multimedia MPRIS: sin reproductor activo. Abre Strawberry o VLC para controlar pistas."
     }
 }

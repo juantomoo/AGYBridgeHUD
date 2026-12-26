@@ -265,7 +265,13 @@ def route_command(transcript: str, apps: list[dict] | None = None) -> dict:
         return {"kind": "local", "action": "hud_show", "value": 0, "reply": "Mostrando el puente de mando."}
     if re.search(r"\b(oculta el panel|esconde el panel|cierra el panel|oculta el puente)\b", norm):
         return {"kind": "local", "action": "hud_hide", "reply": "Ocultando panel."}
-    for tab_idx, kw in ((1, "consola"), (2, "mcp"), (2, "plugins"), (3, "sistema"), (4, "debug")):
+    for tab_idx, kw in (
+        (0, "puente"),
+        (1, "agy bridge"), (1, "consola"), (1, "mcp"), (1, "plugins"),
+        (2, "sistema"),
+        (3, "debug"),
+        (4, "voz"),
+    ):
         if re.search(rf"\b(abre|muestra|ve a|ir a)\s+(la\s+|el\s+)?{kw}\b", norm):
             return {"kind": "local", "action": "hud_tab", "value": tab_idx, "reply": f"Abriendo vista {kw}."}
 

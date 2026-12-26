@@ -11,6 +11,7 @@ Item {
     property bool agyActive: false
     property bool voiceActive: false
     property bool quotaAlert: false
+    property string tip: "NODE MONITOR: resumen rápido de CPU, RAM, disco, temperatura, estado de AGY y voz Xisqua."
 
     implicitWidth: 162
     implicitHeight: 112
@@ -77,5 +78,11 @@ Item {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         Component.onCompleted: requestPaint()
+    }
+
+    HoverHandler { id: hover }
+    HudTip {
+        visible: hover.hovered && root.tip.length > 0
+        text: root.tip
     }
 }

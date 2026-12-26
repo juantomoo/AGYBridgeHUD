@@ -10,6 +10,7 @@ Item {
     property color lineColor: Theme.jadeGlow
     property string label: ""
     property string rightText: ""
+    property string tip: ""
 
     readonly property color effColor: Theme.calmAccent(lineColor)
 
@@ -113,5 +114,11 @@ Item {
             font.pixelSize: 9
             font.weight: Font.Medium
         }
+    }
+
+    HoverHandler { id: hover }
+    HudTip {
+        visible: hover.hovered && root.tip.length > 0
+        text: root.tip
     }
 }

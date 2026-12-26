@@ -14,6 +14,7 @@ Item {
     property color warnColor: Theme.warn
     property color dangerColor: Theme.err
     property bool invertWarning: false
+    property string tip: ""
 
     implicitWidth: 140
     implicitHeight: 140
@@ -151,5 +152,11 @@ Item {
             font.family: Theme.fontMono
             font.pixelSize: Math.round(Math.max(8, Math.min(12, root.dialSize * 0.055)))
         }
+    }
+
+    HoverHandler { id: hover }
+    HudTip {
+        visible: hover.hovered && root.tip.length > 0
+        text: root.tip
     }
 }
